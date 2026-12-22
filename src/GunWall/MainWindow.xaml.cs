@@ -520,7 +520,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             StartUpdateCheckLoop();
             _ = OfferFirstRunDownloadsAsync();
 
-            AboutText.Text = $"GunWall v0.99.246 - free, open-source, no telemetry. " +
+            AboutText.Text = $"GunWall v0.99.245.3 - free, open-source, no telemetry. " +
                              $"Your profile is saved at: {_firewall.ProfileFolder}";
 
             // Try event-driven detection (kernel net events). If it starts, it
@@ -1152,7 +1152,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private sealed record Snapshot(
         List<ConnectionInfo> Conns,
         Dictionary<int, (string Name, string Path)> Procs,
-        double DownRate, double UpRate);
+        double DownRate, double UpRate,
+        Dictionary<uint, (long Down, long Up)>? Bytes);   // null: not measured, estimate
 
     private Snapshot CollectSnapshot()
     {
@@ -1188,7 +1189,21 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         _lastRx = rx; _lastTx = tx; _lastSample = now;
 
-        return new Snapshot(conns, procs, downRate, upRate);
+        // The two per-second questions to the background service, asked here and not in
+        // ApplySnapshot (0.99.245.3): with the service or the PC busy they took up to
+        // 16 s, and the window waited. _engineLocal, not _firewall, for GeoIp: a Local
+        // member may reload the profile copy on the calling thread.
+        if (_firewall.GeoIpActive) _engineLocal.GeoIp.Prefetch(conns.Select(c => c.RemoteAddress));
+        Dictionary<uint, (long Down, long Up)>? bytes = null;
+        if (_etwMeter is { } meter && !_etwDegraded)
+        {
+            // Read even when inactive: that is how it recovers after the service was
+            // away. A meter that is off or was refused answers without a call.
+            var drained = meter.Drain();
+            if (meter.SessionActive) bytes = drained;
+        }
+
+        return new Snapshot(conns, procs, downRate, upRate, bytes);
     }
 
     private void ApplySnapshot(Snapshot snap)
@@ -1253,7 +1268,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             // NIC clearly has traffic means the meter is broken (parse drift, a
             // tool stole the session, ...). Degrade to the estimate rather than
             // silently showing an empty usage table.
-            bool etwLive = _etwMeter is { SessionActive: true } && !_etwDegraded;
+            bool etwLive = snap.Bytes != null;   // decided once, where it was read
             _mapMeasured = etwLive;
             if (etwLive)
             {
@@ -1275,9 +1290,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
             if (etwLive)
             {
-                // Measured path: drain the meter's per-PID bytes and record them
-                // exactly, resolving PIDs through this tick's process snapshot.
-                var drained = _etwMeter!.Drain();
+                // Measured path: record the meter's per-PID bytes exactly, resolving
+                // PIDs through this tick's process snapshot.
+                var drained = snap.Bytes!;
                 if (drained.Count > 0)
                 {
                     var exact = new List<(string App, long Down, long Up)>(drained.Count);
@@ -1333,8 +1348,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private void EnrichGeo(List<ConnectionInfo> conns)
     {
         bool active = _firewall.GeoIpActive;
-        // One call to the service for every address not seen yet (0.99.233).
-        if (active) _firewall.GeoIp.Prefetch(conns.Where(c => c.Country.Length == 0).Select(c => c.RemoteAddress));
+        // Using the service, answered from what CollectSnapshot asked for.
         Dictionary<string, GunWall.Services.GeoIpService.GeoInfo> memo = new(StringComparer.OrdinalIgnoreCase);
         foreach (var c in conns)
         {
@@ -1376,17 +1390,23 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         using var _perf = PerfMonitor.Measure("RefreshTraffic");
         if (TrafficCountries == null) return;
+        // Timed with the layout pass that follows (0.99.245.1): the rows and lists below
+        // are rebuilt every second, and the Traffic map pauses about once a second
+        // with no measured operation to account for it.
+        long started = Stopwatch.GetTimestamp();
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,
+            new Action(() => PerfMonitor.Record("RefreshTraffic+layout", started)));
         // Built aside and swapped in once: this runs on every snapshot while the
         // Traffic panel is showing, and a row-by-row refill raised a notification
         // per row.
         var countryRows = new List<CountryStat>();
         foreach (var (code, count) in _stats.TopCountries(25))
             countryRows.Add(new CountryStat(code, GunWall.Services.GeoData.CountryName(code), count));
-        _trafficCountries.ReplaceAll(countryRows);
+        _trafficCountries.SyncTo(countryRows);   // only changed rows (0.99.245.2)
         var appRows = new List<AppStat>();
         foreach (var (app, count, countries) in _stats.TopApps(25))
             appRows.Add(new AppStat(app, count, countries));
-        _trafficApps.ReplaceAll(appRows);
+        _trafficApps.SyncTo(appRows);
         if (TrafficSubtitle != null)
         {
             if (_stats.TotalDestinations == 0)
@@ -2513,7 +2533,20 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         catch (Exception ex) { SampleStepError("AttributeTraffic", ex); }
     }
 
-    /// <summary>Rebuilds the four Traffic Breakdown columns (top 8 each, bars
+    // The four Breakdown columns and the usage list keep their collections, so a
+    // refresh changes only the rows that changed (0.99.245.2). A new ItemsSource
+    // every second made each list recreate every row.
+    private readonly RangeObservableCollection<GunWall.Models.BreakRow> _breakApps = new(), _breakHosts = new(),
+                                                                       _breakTypes = new(), _breakCountries = new();
+    private readonly RangeObservableCollection<UsageRow> _usageRows = new();
+
+    private static void ShowRows<T>(ItemsControl list, RangeObservableCollection<T> rows, List<T> now)
+    {
+        if (!object.ReferenceEquals(list.ItemsSource, rows)) list.ItemsSource = rows;
+        rows.SyncTo(now);
+    }
+
+    /// <summary>Refreshes the four Traffic Breakdown columns (top 8 each, bars
     /// scaled to each column's max). Host names arrive via cached reverse DNS
     /// and fill in on the next refresh.</summary>
     private void RefreshBreakdown()
@@ -2531,14 +2564,16 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 foreach (var r in src)
                     rows.Add(new GunWall.Models.BreakRow(
                         r.Name, AppUsageService.FormatBytes(r.Bytes),
-                        Math.Max(2, maxBar * r.Bytes / max), r.Tip,
+                        // Whole pixels (0.99.245.2): scaled to the busiest row, every
+                        // bar moved a fraction each second and no row compared equal.
+                        Math.Max(2, Math.Round(maxBar * r.Bytes / max)), r.Tip,
                         r.Bytes >= max * 0.6, r.Bytes));
                 return rows;
             }
 
             var apps = new List<(string, long, string)>();
             foreach (var a in _stats.TopAppBytes(8)) apps.Add((a.App, a.Bytes, a.App));
-            BreakApps.ItemsSource = ToRows(apps);
+            ShowRows(BreakApps, _breakApps, ToRows(apps));
 
             var hosts = new List<(string, long, string)>();
             foreach (var hstat in _stats.TopHosts(8))
@@ -2553,16 +2588,16 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 hosts.Add((disp, hstat.Bytes,
                     $"{hstat.Ip}  \u00B7  {hstat.Apps} app{(hstat.Apps == 1 ? "" : "s")}"));
             }
-            BreakHosts.ItemsSource = ToRows(hosts);
+            ShowRows(BreakHosts, _breakHosts, ToRows(hosts));
 
             var types = new List<(string, long, string)>();
             foreach (var t in _stats.TopTypes(8)) types.Add((t.Type, t.Bytes, t.Type));
-            BreakTypes.ItemsSource = ToRows(types);
+            ShowRows(BreakTypes, _breakTypes, ToRows(types));
 
             var countries = new List<(string, long, string)>();
             foreach (var cb in _stats.TopCountryBytes(8))
                 countries.Add((Services.GeoData.CountryName(cb.Code), cb.Bytes, cb.Code));
-            BreakCountries.ItemsSource = ToRows(countries);
+            ShowRows(BreakCountries, _breakCountries, ToRows(countries));
 
             // An empty Countries column looks like "no foreign traffic" when it
             // really means "no geo data" - say which, rather than letting the
@@ -2611,9 +2646,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (!_usageDragging) // mid-drag the list follows the drag handler instead
         {
             if (_usageSelFromUtc is DateTime f && _usageSelToUtc is DateTime t)
-                UsageList.ItemsSource = _usage.TotalsRange(f, t); // busiest app first
+                ShowRows(UsageList, _usageRows, _usage.TotalsRange(f, t)); // busiest app first
             else
-                UsageList.ItemsSource = _usage.Totals(CurrentUsageWindow());
+                ShowRows(UsageList, _usageRows, _usage.Totals(CurrentUsageWindow()));
         }
 
         // The 5-min and 1-hour strips repaint every tick so the newest minute
@@ -2794,7 +2829,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             _usageDragListRefresh = now;
             var f = UsageXToMinuteUtc(Math.Min(_usageDragStartX, _usageDragCurX));
             var t = UsageXToMinuteUtc(Math.Max(_usageDragStartX, _usageDragCurX));
-            UsageList.ItemsSource = _usage.TotalsRange(f, t);
+            ShowRows(UsageList, _usageRows, _usage.TotalsRange(f, t));
         }
     }
 
@@ -3935,7 +3970,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             // each distinct address once instead of once per row.
             Dictionary<string, GunWall.Services.GeoIpService.GeoInfo>? geoMemo =
                 geo ? new(StringComparer.OrdinalIgnoreCase) : null;
-            if (geo) _firewall.GeoIp.Prefetch(view.Where(c => c.Country.Length == 0).Select(c => c.RemoteAddress));
             foreach (var c in view.OrderBy(c => c.ProcessName, StringComparer.OrdinalIgnoreCase))
             {
                 if (c.Country.Length == 0)
@@ -7053,6 +7087,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             $"rangesV4={_firewall.GeoIpRangeCount:N0}, rangesV6={_firewall.GeoIpRangeCountV6:N0}, "
             + $"active={_firewall.GeoIpActive}" +
             (_firewall.GeoIpActive ? "" : "  WARNING: no country/ASN data - those rules cannot match"));
+        // The five-minute window still open (0.99.245.1): a test run just before the
+        // export otherwise has no "Perf:" line - its map figures, raised frames and
+        // late causes were only in the session totals.
+        Services.DiagnosticLog.Log(Services.PerfMonitor.SampleLine());
         // Performance evidence for the whole session: memory, GC, CPU,
         // responsiveness, the costliest operations and startup phases.
         foreach (var perfLine in Services.PerfMonitor.SessionSummaryLines())

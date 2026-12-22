@@ -245,7 +245,7 @@ public static class PerfMonitor
     private static long _lastUiOpEnd;
     private static readonly Dictionary<string, int> MapLateBy = new(StringComparer.Ordinal);
 
-    /// <summary>A frame WPF raised while the map was drawing (0.99.246): set against
+    /// <summary>A frame WPF raised while the map was drawing (0.99.245.1): set against
     /// the display's refresh, it says whether frames are being skipped.</summary>
     public static void RecordMapTick() => Interlocked.Increment(ref _mapTicks);
 
@@ -265,7 +265,7 @@ public static class PerfMonitor
     /// <summary>A frame that came well after the display's refresh interval, and
     /// what the map did just before it ("" when nothing of its own). Nothing of its
     /// own: put down to the last measured operation of 2 ms or more on the window's
-    /// thread that ended inside the gap (0.99.246), "other" when none did.</summary>
+    /// thread that ended inside the gap (0.99.245.1), "other" when none did.</summary>
     public static void RecordMapGap(double ms, string after)
     {
         long now = Stopwatch.GetTimestamp();

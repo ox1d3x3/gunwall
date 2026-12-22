@@ -69,7 +69,7 @@ public sealed class TrafficMap : FrameworkElement
     /// <summary>The most frames a second the map draws (0.99.244). The map draws once
     /// every N refreshes of the display, N chosen from the measured refresh interval,
     /// so every drawn frame is held for the same time. Due by elapsed time to within
-    /// half a refresh (TrafficMapModel.DrawDue, 0.99.246): 0.99.243 compared against
+    /// half a refresh (TrafficMapModel.DrawDue, 0.99.245.1): 0.99.243 compared against
     /// the full period, which at 240 Hz sat on a refresh boundary and drew after three
     /// or four by rounding; 0.99.244-245 counted the frames WPF raised, which held a
     /// frame longer whenever WPF skipped a refresh.</summary>
@@ -323,11 +323,11 @@ public sealed class TrafficMap : FrameworkElement
             // frame that came well after it is a hitch (the window's thread was busy).
             // Recorded before the interval's own limit: a hitch of 100 ms or more is
             // the one most worth knowing about.
-            // Late against the drawn period, not one refresh (0.99.246): with the true
+            // Late against the drawn period, not one refresh (0.99.245.1): with the true
             // 4.2 ms interval at 240 Hz, a single skipped refresh would count.
             if (raw > _tickInterval * Math.Max(2.5, _divisor * 2)) PerfMonitor.RecordMapGap(raw * 1000, _lastWork);
             // The refresh interval is the lower quartile of the last second's gaps
-            // (0.99.246). An average read a 240 Hz display as 93-234 Hz, and the
+            // (0.99.245.1). An average read a 240 Hz display as 93-234 Hz, and the
             // divisor changed from second to second with it.
             if (raw > 0 && raw < 0.1 && _gapCount < _gaps.Length) _gaps[_gapCount++] = raw;
             if (now >= _divisorAt)
@@ -352,7 +352,7 @@ public sealed class TrafficMap : FrameworkElement
             // something else), half the rate for a while: a steady half rate looks
             // smoother than an uneven full one, and halves the map's share.
             double cost = Stopwatch.GetElapsedTime(started).TotalSeconds;
-            // Capped (0.99.246): one frame stretched by a garbage collection moved
+            // Capped (0.99.245.1): one frame stretched by a garbage collection moved
             // the average past HalfRateCost on its own and halved the rate for 8 s.
             _cost += (Math.Min(cost, SlowFrame) - _cost) * 0.1;
             bool half = _half;

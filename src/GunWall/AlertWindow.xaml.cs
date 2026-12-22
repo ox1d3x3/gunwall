@@ -95,25 +95,7 @@ public partial class AlertWindow : Window
             SharedNote.Visibility = Visibility.Visible;
         }
 
-        // Country flag beside the destination. Deliberately best-effort: the
-        // lookup is local and instant when the database is loaded, empty for a
-        // LAN or IPv6 address, and a missing flag simply leaves the row reading
-        // as it did before. A prompt must never wait on GeoIP to appear.
-        try
-        {
-            string code = _firewallGeo?.Lookup(info.RemoteAddress).Country ?? "";
-            if (code.Length > 0)
-            {
-                FlagIcon.Source = (System.Windows.Media.ImageSource?)
-                    new GunWall.Converters.CountryFlagConverter()
-                        .Convert(code, typeof(System.Windows.Media.ImageSource),
-                                 null!, System.Globalization.CultureInfo.InvariantCulture);
-                // The flag is recognised; the name is what someone reaches for when
-                // it is not. Hovering answers that without spending a row on it.
-                FlagIcon.ToolTip = GunWall.Services.GeoData.CountryName(code);
-            }
-        }
-        catch { }
+        ShowFlag();
         UpdateSummary();
 
         // In Zero Trust (strict) mode the app is currently BLOCKED and stays
@@ -139,6 +121,36 @@ public partial class AlertWindow : Window
         SizeChanged += (_, _) => PositionBottomRight();
     }
 
+    /// <summary>Country flag beside the destination. Deliberately best-effort: the
+    /// lookup is instant and empty for a LAN address or one not known yet, and a
+    /// missing flag simply leaves the row reading as it did before. A prompt must
+    /// never wait on GeoIP to appear.</summary>
+    private void ShowFlag()
+    {
+        try
+        {
+            string code = _firewallGeo?.Lookup(_info.RemoteAddress).Country ?? "";
+            if (code.Length == 0) return;
+            FlagIcon.Source = (System.Windows.Media.ImageSource?)
+                new GunWall.Converters.CountryFlagConverter()
+                    .Convert(code, typeof(System.Windows.Media.ImageSource),
+                             null!, System.Globalization.CultureInfo.InvariantCulture);
+            // The flag is recognised; the name is what someone reaches for when
+            // it is not. Hovering answers that without spending a row on it.
+            FlagIcon.ToolTip = GunWall.Services.GeoData.CountryName(code);
+        }
+        catch { }
+    }
+
+    /// <summary>A blocked program is not in the connection list, so nothing has asked
+    /// the service about its destination yet: asked here, off this thread (0.99.245.3).</summary>
+    private async Task AskForFlagAsync()
+    {
+        if (FlagIcon.Source != null || _firewallGeo is not { } geo) return;
+        await Task.Run(() => geo.Prefetch(new[] { _info.RemoteAddress }));
+        ShowFlag();
+    }
+
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         TryEnableDarkTitleBar();
@@ -146,6 +158,7 @@ public partial class AlertWindow : Window
         StartCountdown();
 
         // Enrich asynchronously so the popup appears instantly.
+        _ = AskForFlagAsync();
         var path = _info.ExePath;
         var ip = _info.RemoteAddress;
 

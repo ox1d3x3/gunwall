@@ -179,7 +179,7 @@ public sealed class EtwByteMeterService : IDisposable, IByteMeter
 
     /// <summary>
     /// Swap-and-return the bytes accumulated since the last drain, keyed by PID.
-    /// Called once per sampling tick from the UI loop.
+    /// Called once per sampling tick, from a pool thread.
     /// </summary>
     public Dictionary<uint, (long Down, long Up)> Drain()
     {

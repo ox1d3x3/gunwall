@@ -172,13 +172,13 @@ public sealed class GeoIpService
         }
     }
 
+    /// <summary>Never asks the service (0.99.245.3): lookups run on the window's
+    /// thread, which would wait for the answer. An address not prefetched yet has no
+    /// country until the next refresh.</summary>
     private GeoInfo LookupRemote(string ip)
     {
         lock (_remoteGate)
-            if (_remoteCache.TryGetValue(ip, out var hit)) return hit;
-        Prefetch(new[] { ip });   // one address not prefetched (a prompt): asked now
-        lock (_remoteGate)
-            return _remoteCache.TryGetValue(ip, out var hit2) ? hit2 : new GeoInfo("", 0, "");
+            return _remoteCache.TryGetValue(ip, out var hit) ? hit : new GeoInfo("", 0, "");
     }
 
     public bool ApiEnabled => _apiBase.Length > 0;

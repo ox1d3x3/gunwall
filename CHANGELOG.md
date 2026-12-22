@@ -15,7 +15,33 @@ All notable changes to GunWall are recorded here. Format follows
 
 ---
 
-## [0.99.246] — 2026-11-21
+## [0.99.245.3] — 2026-12-22
+
+### Fixed
+- The window froze whenever the background service was slow to answer. Every second
+  it asked the service for the bytes each app had moved, and for the countries of new
+  addresses, and waited for both answers on its own thread: usually a fraction of a
+  second on a busy PC, and 16 seconds in the longest case recorded. Both are now
+  asked for in the background, so a slow answer delays the figures, not the window.
+- Usage figures stayed on the estimate until GunWall was restarted once a single
+  reading from the background service had failed, for example after the service was
+  restarted. Measuring now resumes by itself when the service answers again.
+
+---
+
+## [0.99.245.2] — 2026-11-21
+
+### Fixed
+- Traffic map: the streaks and the rings around home paused about once a second.
+  Every second the Traffic page recreated every row of its country and app tables,
+  its four Breakdown columns and its usage list, which with the layout that followed
+  held the window for 166 ms on average. Those lists now keep their rows and change
+  only the rows whose figures changed; Breakdown bars move in whole pixels, so a
+  row whose total is unchanged stays as it is.
+
+---
+
+## [0.99.245.1] — 2026-11-21
 
 ### Fixed
 - Traffic map: uneven pacing of the download and upload streaks on high-refresh
@@ -32,9 +58,11 @@ All notable changes to GunWall are recorded here. Format follows
 - Diagnostics: the Traffic map's line records how many frames WPF raised per
   second, and a delayed frame is put down to the last timed operation of 2 ms or
   more on the window's thread instead of "other".
+- Diagnostics: the Traffic page's once-a-second refresh is timed together with the
+  layout pass that follows it, and an export records the five-minute performance
+  window still in progress, so a test run just before exporting has its own line.
 
 ---
-
 ## [0.99.245] — 2026-11-20
 
 ### Changed

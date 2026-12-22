@@ -29,11 +29,15 @@ public sealed record ByteMeterReading(bool Active, long EventsTotal, long ParseF
 /// One call per tick drains the bytes and carries the meter's state with them; the
 /// state properties answer from that. After the service restarts its meter is off:
 /// started again on the next drain while this window wants it.
+///
+/// Drain runs on a pool thread (0.99.245.3) while Start and Stop come from the
+/// window's. No lock between them: the window would wait behind a slow read. Drain
+/// looks at _wanted again after each call instead.
 /// </summary>
 public sealed class RemoteByteMeter : IByteMeter
 {
     private readonly Func<IEngine> _engine;
-    private bool _wanted;
+    private volatile bool _wanted;
 
     public RemoteByteMeter(Func<IEngine> engine) => _engine = engine;
 
@@ -50,10 +54,12 @@ public sealed class RemoteByteMeter : IByteMeter
             bool ok = _engine().StartByteMeter();
             Apply(_engine().DrainByteMeter());
             SessionActive = ok && SessionActive;
+            _wanted = SessionActive;   // refused: not asked again every second
             return SessionActive;
         }
         catch (Exception ex)
         {
+            // Away, not refused: still wanted, so the next drain starts it.
             SessionActive = false;
             LastError = "the background service's meter: " + ex.Message;
             return false;
@@ -70,6 +76,7 @@ public sealed class RemoteByteMeter : IByteMeter
     public Dictionary<uint, (long Down, long Up)> Drain()
     {
         var d = new Dictionary<uint, (long Down, long Up)>();
+        if (!_wanted) return d;
         try
         {
             var r = _engine().DrainByteMeter();
@@ -77,8 +84,21 @@ public sealed class RemoteByteMeter : IByteMeter
             {
                 // The service restarted (a new session, meter off): start it again.
                 if (_engine().StartByteMeter()) r = _engine().DrainByteMeter();
+                else
+                {
+                    _wanted = false;
+                    DiagnosticLog.Log("ETW meter: the background service could not start it again; usage stays on the estimate.");
+                }
             }
             Apply(r);
+            if (!_wanted)
+            {
+                // Switched off while this was under way: a restart above may have
+                // come after the switch's own stop.
+                SessionActive = false;
+                _engine().StopByteMeter();
+                return d;
+            }
             foreach (var b in r?.Bytes ?? new List<PidBytes>()) d[b.Pid] = (b.Down, b.Up);
         }
         catch (Exception ex)

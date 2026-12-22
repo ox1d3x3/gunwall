@@ -280,7 +280,7 @@ public sealed class TrafficMapModel
     }
 
     /// <summary>The display's refresh interval from one second's frame gaps: their
-    /// lower quartile (0.99.246). An average of the gaps read one 240 Hz display as
+    /// lower quartile (0.99.245.1). An average of the gaps read one 240 Hz display as
     /// 93-234 Hz: late frames, and refreshes WPF did not raise a frame for, both
     /// lengthen gaps. The lower quartile ignores both while they are a minority, and
     /// stays put when gaps alternate between two lengths (a median there flips with
@@ -294,7 +294,7 @@ public sealed class TrafficMapModel
     }
 
     /// <summary>Whether to draw now, <paramref name="since"/> seconds after the last
-    /// drawn frame (0.99.246): once the divisor's period is due, to within half a
+    /// drawn frame (0.99.245.1): once the divisor's period is due, to within half a
     /// refresh. By elapsed time, not by counting frames: a count held a drawn frame
     /// longer whenever WPF skipped a refresh. Half a refresh short of the period, so
     /// a steady display still draws on exactly every Nth refresh (0.99.243 compared
