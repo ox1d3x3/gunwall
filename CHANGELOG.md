@@ -15,6 +15,13 @@ All notable changes to GunWall are recorded here. Format follows
 
 ---
 
+## [0.99.247] — 2026-12-24
+
+### Fixed
+- 0.99.246 did not start: Windows reported error 14001, "side-by-side configuration is
+  incorrect", for the window and the background service. The version number in the
+  application manifest was not in the four-part form Windows requires.
+
 ## [0.99.246] — 2026-12-24
 
 ### Added
