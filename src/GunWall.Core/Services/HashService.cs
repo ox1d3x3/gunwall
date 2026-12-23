@@ -5,11 +5,9 @@ using System.Collections.Concurrent;
 namespace GunWall.Services;
 
 /// <summary>
-/// Computes and caches SHA-256 hashes of executables. The hash lets GunWall
-/// detect when a previously approved (or blocked) program has been replaced on
-/// disk — a swapped binary keeps the same path but produces a different hash,
-/// which is a strong tamper signal. Hashing is done off the UI thread and
-/// cached by path+size+writetime so repeated lookups are free.
+/// Computes and caches SHA-256 hashes of executables: for VirusTotal, and so a blocked
+/// program stays blocked when it is copied elsewhere. Cached by path, size and write
+/// time, so a replaced file is hashed again and repeated lookups cost only a stat.
 /// </summary>
 public static class HashService
 {
@@ -23,26 +21,33 @@ public static class HashService
     public static string Compute(string exePath)
     {
         if (string.IsNullOrEmpty(exePath)) return "";
+        long size = 0, ticks = 0;
+        string hex = "";   // locked, missing, or access-denied — treat as unknown
         try
         {
             var fi = new FileInfo(exePath);
-            if (!fi.Exists) return "";
-
-            var key = new CacheKey(exePath, fi.Length, fi.LastWriteTimeUtc.Ticks);
-            if (Cache.TryGetValue(key, out var cached)) return cached;
-
-            using var stream = File.OpenRead(exePath);
-            using var sha = SHA256.Create();
-            byte[] hash = sha.ComputeHash(stream);
-            string hex = Convert.ToHexString(hash); // uppercase, no dashes
-            Cache[key] = hex;
-            return hex;
+            if (fi.Exists)
+            {
+                (size, ticks) = (fi.Length, fi.LastWriteTimeUtc.Ticks);
+                var key = new CacheKey(exePath, size, ticks);
+                if (Cache.TryGetValue(key, out var cached)) hex = cached;
+                else
+                {
+                    using var stream = File.OpenRead(exePath);
+                    using var sha = SHA256.Create();
+                    hex = Convert.ToHexString(sha.ComputeHash(stream)); // uppercase, no dashes
+                    Cache[key] = hex;
+                }
+            }
         }
-        catch
-        {
-            return ""; // locked, missing, or access-denied — treat as unknown
-        }
+        catch { }
+        KnownFiles.Remember(exePath, size, ticks, hash: hex);
+        return hex;
     }
+
+    /// <summary>The hash if this file was read already, "" if it could not be, else
+    /// null. Never reads the file. Display only - see <see cref="KnownFiles"/>.</summary>
+    public static string? IfKnown(string? exePath) => KnownFiles.Get(exePath)?.Hash;
 
     /// <summary>Short, display-friendly form: first 12 hex chars.</summary>
     public static string Short(string fullHash) =>

@@ -210,7 +210,7 @@ public sealed class AppInfo : System.ComponentModel.INotifyPropertyChanged
     }
     private int _activeConnections;
 
-    /// <summary>SHA-256 of the executable (for display / tamper awareness).</summary>
+    /// <summary>SHA-256 of the executable as it is now, "" while not known.</summary>
     public string Hash
     {
         get => _hash;
@@ -341,7 +341,8 @@ public sealed class FirewallRule
     /// <summary>WFP filter IDs created for this rule (connect/recv, v4/v6).</summary>
     public List<ulong> FilterIds { get; set; } = new();
 
-    /// <summary>SHA-256 of the executable when the rule was created (tamper check).</summary>
+    /// <summary>SHA-256 of the executable when the rule was created: a copy of a blocked
+    /// program is blocked too (<see cref="GunWall.Services.IdenticalFile"/>).</summary>
     public string Hash { get; set; } = "";
 
     /// <summary>Allowed but suppressed from raising notification popups.</summary>

@@ -19,47 +19,62 @@ public sealed record SignatureInfo(SignatureStatus Status, string Signer, string
 /// name, this confirms the signature is cryptographically intact AND chains to a
 /// trusted root. So a file that was modified after signing, or that carries a
 /// self-signed / forged certificate, is correctly reported as Invalid instead of
-/// being trusted on the strength of a name alone. Results are cached per path.
+/// being trusted on the strength of a name alone. Results are cached by path, size and
+/// write time (0.99.246): by path alone, a program replaced while GunWall ran kept the
+/// old file's verdict in popups and in the rules.
 /// </summary>
 public static class SignatureService
 {
-    private static readonly ConcurrentDictionary<string, SignatureInfo> Cache =
-        new(StringComparer.OrdinalIgnoreCase);
+    private sealed record CacheKey(string Path, long Size, long Ticks);
+    private static readonly ConcurrentDictionary<CacheKey, SignatureInfo> Cache = new();
 
     /// <summary>Validates the signature of <paramref name="exePath"/> (cached).</summary>
     public static SignatureInfo Verify(string exePath)
     {
         if (string.IsNullOrWhiteSpace(exePath)) return SignatureInfo.Unknown;
-        return Cache.GetOrAdd(exePath, path =>
+        long size = 0, ticks = 0;
+        var info = SignatureInfo.Unknown;   // missing: not cached, it may appear later
+        try
         {
-            // Uncached only: the per-file cost the first list build pays.
-            using var _perf = PerfMonitor.Measure("Verify");
-            try
+            var fi = new FileInfo(exePath);
+            if (fi.Exists)
             {
-                if (!File.Exists(path)) return SignatureInfo.Unknown;
-
-                uint result = VerifyTrust(path);
-
-                if (result == TRUST_E_NOSIGNATURE ||
-                    result == TRUST_E_SUBJECT_FORM_UNKNOWN ||
-                    result == TRUST_E_PROVIDER_UNKNOWN)
-                    return new SignatureInfo(SignatureStatus.Unsigned, "", "No digital signature.");
-
-                string signer = ReadSigner(path);
-
-                if (result == 0)
-                    return new SignatureInfo(SignatureStatus.Valid,
-                        string.IsNullOrWhiteSpace(signer) ? "Signed" : signer,
-                        "Valid, trusted Authenticode signature.");
-
-                // A certificate is present but the file/chain isn't trustworthy.
-                return new SignatureInfo(SignatureStatus.Invalid, signer, Describe(result));
+                (size, ticks) = (fi.Length, fi.LastWriteTimeUtc.Ticks);
+                info = Cache.GetOrAdd(new CacheKey(exePath, fi.Length, fi.LastWriteTimeUtc.Ticks), key => Check(key.Path));
             }
-            catch
-            {
-                return SignatureInfo.Unknown;
-            }
-        });
+        }
+        catch { }
+        KnownFiles.Remember(exePath, size, ticks, signature: info);
+        return info;
+    }
+
+    private static SignatureInfo Check(string path)
+    {
+        // Uncached only: the per-file cost the first list build pays.
+        using var _perf = PerfMonitor.Measure("Verify");
+        try
+        {
+            uint result = VerifyTrust(path);
+
+            if (result == TRUST_E_NOSIGNATURE ||
+                result == TRUST_E_SUBJECT_FORM_UNKNOWN ||
+                result == TRUST_E_PROVIDER_UNKNOWN)
+                return new SignatureInfo(SignatureStatus.Unsigned, "", "No digital signature.");
+
+            string signer = ReadSigner(path);
+
+            if (result == 0)
+                return new SignatureInfo(SignatureStatus.Valid,
+                    string.IsNullOrWhiteSpace(signer) ? "Signed" : signer,
+                    "Valid, trusted Authenticode signature.");
+
+            // A certificate is present but the file/chain isn't trustworthy.
+            return new SignatureInfo(SignatureStatus.Invalid, signer, Describe(result));
+        }
+        catch
+        {
+            return SignatureInfo.Unknown;
+        }
     }
 
     /// <summary>The verdict if this file was verified already, else null. Never
@@ -67,28 +82,20 @@ public static class SignatureService
     /// 0.99.243 bundle, and the Apps list's category column called Verify for every
     /// program on the UI thread - a 20 s freeze on the first start after the update.</summary>
     public static SignatureInfo? IfKnown(string? exePath) =>
-        !string.IsNullOrWhiteSpace(exePath) && Cache.TryGetValue(exePath, out var s) ? s : null;
+        KnownFiles.Get(exePath)?.Signature;
 
     /// <summary>The publisher label if this file was verified already, else null.
     /// Never verifies: the Apps list must not wait on WinVerifyTrust on the UI
     /// thread - 805 ms for one new application in the 0.99.154 bundle.</summary>
-    public static string? PublisherLabelIfKnown(string exePath)
-    {
-        if (string.IsNullOrWhiteSpace(exePath)) return PublisherLabel(exePath);
-        return Cache.ContainsKey(exePath) ? PublisherLabel(exePath) : null;
-    }
+    public static string? PublisherLabelIfKnown(string exePath) => IfKnown(exePath) is { } s ? Label(s) : null;
 
-    public static string PublisherLabel(string exePath)
+    private static string Label(SignatureInfo s) => s.Status switch
     {
-        var s = Verify(exePath);
-        return s.Status switch
-        {
-            SignatureStatus.Valid    => s.Signer,
-            SignatureStatus.Unsigned => "Unsigned",
-            SignatureStatus.Invalid  => string.IsNullOrEmpty(s.Signer) ? "Invalid signature" : $"{s.Signer} \u2014 invalid",
-            _                        => "Unknown"
-        };
-    }
+        SignatureStatus.Valid    => s.Signer,
+        SignatureStatus.Unsigned => "Unsigned",
+        SignatureStatus.Invalid  => string.IsNullOrEmpty(s.Signer) ? "Invalid signature" : $"{s.Signer} \u2014 invalid",
+        _                        => "Unknown"
+    };
 
     private static string ReadSigner(string path)
     {

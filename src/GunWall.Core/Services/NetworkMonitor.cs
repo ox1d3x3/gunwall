@@ -276,10 +276,12 @@ public sealed class NetworkMonitor
         bool log = !_loggedAdapterScan;
         System.Text.StringBuilder? sb = log ? new System.Text.StringBuilder() : null;
 
-        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+        var adapters = NetworkInterface.GetAllNetworkInterfaces()
+            .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+            .ToArray();
+        _adapters = adapters;
+        foreach (var nic in adapters)
         {
-            if (nic.OperationalStatus != OperationalStatus.Up) continue;
-            if (nic.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
             try
             {
                 var stats = nic.GetIPStatistics();
@@ -300,6 +302,25 @@ public sealed class NetworkMonitor
         {
             _loggedAdapterScan = true;
             try { DiagnosticLog.Log("Throughput adapter scan (Up, non-loopback):\n" + sb); } catch { }
+        }
+        return (rx, tx);
+    }
+
+    private volatile NetworkInterface[]? _adapters;
+
+    /// <summary>The same sum from the adapters the last <see cref="GetCumulativeBytes"/>
+    /// found (0.99.246). For the graph, which reads four times a second on the window's
+    /// thread: listing the adapters takes 5 ms, reading the ones already listed 0.1 ms. The
+    /// sampling loop lists them again every interval, so a new one is a moment late.</summary>
+    public (long received, long sent) ReadKnownAdapters()
+    {
+        // Nothing listed yet: 0 now and the true count next would draw a huge spike.
+        if (_adapters is not { } adapters) return GetCumulativeBytes();
+        long rx = 0, tx = 0;
+        foreach (var nic in adapters)
+        {
+            try { var stats = nic.GetIPStatistics(); rx += stats.BytesReceived; tx += stats.BytesSent; }
+            catch { }   // gone, or a tunnel driver without counters: as above
         }
         return (rx, tx);
     }

@@ -220,6 +220,8 @@ public sealed class AppUsageService
     }
 
     /// <summary>Write all buckets to a JSON file (best-effort).</summary>
+    private readonly object _saveLock = new();   // the five-minute save and the one on Exit
+
     public void SaveTo(string path)
     {
         try
@@ -233,7 +235,13 @@ public sealed class AppUsageService
                     Apps = b.Apps.ToDictionary(kv => kv.Key, kv => new[] { kv.Value.Down, kv.Value.Up })
                 }).ToList();
             }
-            System.IO.File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(dto));
+            // Written beside it and moved over (0.99.246): Windows may end the process
+            // part-way, and a half-written file would lose the whole day.
+            lock (_saveLock)
+            {
+                System.IO.File.WriteAllText(path + ".tmp", System.Text.Json.JsonSerializer.Serialize(dto));
+                System.IO.File.Move(path + ".tmp", path, overwrite: true);
+            }
         }
         catch { /* history is a convenience; never block shutdown */ }
     }

@@ -148,6 +148,10 @@ their own. None of it decides what may connect. Importing a profile or restoring
 backup changes rules and settings, not these. (Portable copies keep `ui.json` in
 their data folder.)
 
+**Usage history and what is remembered about program files** (publisher and hash, only
+to show them at once after a start) are in `%LocalAppData%\GunWall`, also per Windows
+user.
+
 It is deliberately **outside** the application folder so that updating GunWall
 never disturbs it. To keep everything together on a USB stick instead, create an
 empty file called `portable.txt` beside `GunWall.exe`.
@@ -283,6 +287,8 @@ activity.
 - **Filter** by name using the search box, and by status with the chips above the
   table: **All**, **Allowed**, **Blocked**, **Temporary** and **No rule** (seen but
   never decided), each with its count
+- **Sort** by any column: click its header; again to reverse; a third time for the
+  usual order, blocked programs first. Every table in GunWall sorts this way
 - **Undo** — every Allow, Block and Remove from list offers Undo in the corner for
   a few seconds; the tray menu offers it for the most recent one
 - **Show all running apps** to include programs that have not yet used the network
@@ -624,7 +630,7 @@ notifications.
 | Always confirm before exiting GunWall | Asks even when protection is off |
 | Keep apps with no rule and no connections in the list | Otherwise they are tidied away |
 | Keep window always on top | |
-| Compute SHA-256 hash of apps | Tamper detection: notices when an allowed program's file changes |
+| Keep a SHA-256 hash with each rule | A blocked program stays blocked when the same file is copied or moved to another folder. An update to an allowed program is not reported |
 | Experimental options | Precise per-app data metering (ETW), and kernel event detection |
 
 Also in **Preferences**:
@@ -869,8 +875,8 @@ executable.
 
 `C:\ProgramData\GunWall` holds rules and settings. It is left in place unless you
 ask for it to be deleted, so reinstalling restores your configuration. Your UI
-preferences (`%AppData%\GunWall\ui.json`) are left too; delete that folder to
-start from the defaults.
+preferences (`%AppData%\GunWall\ui.json`) and usage history (`%LocalAppData%\GunWall`)
+are left too; delete those folders to start from the defaults.
 
 ---
 

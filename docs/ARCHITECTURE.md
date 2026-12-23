@@ -141,7 +141,7 @@ the icon cache (`Services/IconService.cs`) are in `src/GunWall`; the rest are in
 | `Services/RuleStore.cs` | JSON persistence of every rule and setting. |
 | `Services/UiPrefs.cs` | Per-user UI preferences (`%AppData%\GunWall\ui.json`): theme, zoom, tray, notifications, colours. Copied from the profile once; Local on `IEngine`, so the window answers them itself and the service never sees them. |
 | `Services/DiagnosticLog.cs` | Always-on log with a deduplicating in-memory error buffer. |
-| `Services/SignatureService.cs`, `HashService.cs` | Authenticode verification and SHA-256 tamper hashing. |
+| `Services/SignatureService.cs`, `HashService.cs` | Authenticode verification and SHA-256 hashing, cached per version of a file (path, size, write time). `KnownFiles.cs` keeps the last results for display between starts; no decision reads it. |
 
 ---
 
@@ -393,6 +393,12 @@ a generated row's logical parent is the `ListView`, so the same style placed in
 the `ControlTemplate` would never be found. On
 several screens an empty table is the good outcome, so it says so rather than
 looking broken.
+
+Sorting is one class handler in `Controls/Table.cs`. A `GridViewColumn` names the row
+property it sorts by in `gw:Table.SortBy`: the number, time or address behind the
+cell, not its formatted text. Only the view is sorted; the collection keeps its own
+order, so the per-second updates still touch only the rows that changed. Columns of
+buttons have no `SortBy` and do not react to the pointer.
 
 One trap is worth stating because it is invisible until it bites: overriding the
 `ListView` template **must** keep

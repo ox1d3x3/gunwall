@@ -47,6 +47,7 @@ public sealed class NoteWindow : Window
             Padding = new Thickness(10, 6, 10, 6),
             VerticalContentAlignment = VerticalAlignment.Center,
         };
+        System.Windows.Automation.AutomationProperties.SetName(_box, prompt);
         panel.Children.Add(_box);
 
         panel.Children.Add(new TextBlock

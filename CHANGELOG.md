@@ -15,6 +15,43 @@ All notable changes to GunWall are recorded here. Format follows
 
 ---
 
+## [0.99.246] — 2026-12-24
+
+### Added
+- Every table sorts by a click on a column header. The second click reverses the
+  order, the third brings back the table's own. Sizes, times and addresses sort by
+  value, not as text, and the order is kept while the table updates.
+
+### Fixed
+- VirusTotal was asked about the file a program had when its rule was made, so an
+  updated program kept the verdict of its old version. The file as it is now is looked
+  up, and looked up again when an update replaces it. The setting that stores a hash
+  with each rule now says what it does.
+- Usage history was written only on a normal exit; a crash or power cut lost
+  everything since GunWall started. It is saved every five minutes, and an interrupted
+  save no longer damages the history already on disk.
+- The window stopped for up to 0.8 seconds on Allow, Block, strict mode and other
+  decisions while the background service applied them. It stays responsive, and a
+  decision takes effect in the order it was made.
+- **Apply** on the Settings page sent the popup timeout to the service even when it had
+  not been changed.
+- A program replaced by an update while GunWall was running kept the signature result
+  of the old file until a restart. The signature is checked again when the file
+  changes.
+- Publisher names showed "Checking..." after every start until each file had been read
+  again. The last known name is shown meanwhile; decisions still check the file itself.
+- Small grey text in both themes, and the red, amber and green text of the light theme
+  on their tinted labels, were below the 4.5:1 contrast recommended for text of that
+  size. The light theme's red buttons and markers darken with the text.
+- The text on red buttons was near-black in the light theme. It is white, as in the
+  dark theme.
+- Text fields, lists, drop-downs and switches had no name for screen readers.
+- Needless work each second: the upload and download graph no longer lists every network
+  adapter, finding new processes no longer reads the details of all running ones, and
+  the rules are searched once per program instead of once per connection.
+
+---
+
 ## [0.99.245.3] — 2026-12-22
 
 ### Fixed

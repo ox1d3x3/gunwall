@@ -897,6 +897,16 @@
              rather than hoping the derivation lands there. -->
         <Setter Property="Background" Value="{DynamicResource BlockText}" />
         <Setter Property="Foreground" Value="{DynamicResource TextOnAccent}" />
+        <!-- The application-wide TextBlock style sets TextPrimary, which outranks the
+             button's own Foreground: near-black on red in the light theme. -->
+        <Setter Property="ContentTemplate">
+            <Setter.Value>
+                <DataTemplate>
+                    <TextBlock Text="{Binding}"
+                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </DataTemplate>
+            </Setter.Value>
+        </Setter>
         <Setter Property="BorderBrush" Value="{DynamicResource BlockText}" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="MinHeight" Value="36" />
@@ -1259,9 +1269,10 @@
 
     <!-- Column headers: 10.5/600 in 't3', on a 'line2' rule.
 
-         No hover state. The old one lit the header background on pointer-over,
-         which promises sorting - and most of these columns do not sort. An
-         affordance that does nothing is worse than no affordance.
+         A column that sorts (gw:Table.SortBy, 0.99.246) brightens under the
+         pointer and shows an arrow while its table is sorted by it. A column of
+         buttons does neither: an affordance that does nothing is worse than no
+         affordance.
 
          't3' is correct here specifically BECAUSE the design says nothing needed
          to make a decision may be 't3': a column header names the data, it is
@@ -1280,10 +1291,36 @@
                             Padding="10,0,10,10" SnapsToDevicePixels="True">
                         <!-- Headers are short, static and never wrap, so the
                              tracking approximation is safe here too. -->
-                        <TextBlock Text="{TemplateBinding Content}" gw:Tracking.Em="0.10"
-                                   HorizontalAlignment="Left" VerticalAlignment="Bottom"
-                                   Foreground="{DynamicResource TextTertiary}" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+                            <TextBlock x:Name="ht" Text="{TemplateBinding Content}" gw:Tracking.Em="0.10"
+                                       Foreground="{DynamicResource TextTertiary}" />
+                            <Path x:Name="sortarrow" Width="7" Height="4" Margin="5,0,0,4" Stretch="Fill"
+                                  VerticalAlignment="Bottom" Visibility="Collapsed"
+                                  Stroke="{DynamicResource TextPrimary}" StrokeThickness="1.4"
+                                  Data="{DynamicResource IconChevronDown}" />
+                        </StackPanel>
                     </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="ht" Property="Foreground" Value="{DynamicResource TextPrimary}" />
+                            <Setter Property="Cursor" Value="Hand" />
+                        </Trigger>
+                        <DataTrigger Binding="{Binding Path=Column.(gw:Table.SortBy), RelativeSource={RelativeSource Self}, FallbackValue=''}" Value="">
+                            <Setter TargetName="ht" Property="Foreground" Value="{DynamicResource TextTertiary}" />
+                            <Setter Property="Cursor" Value="{x:Null}" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Path=Column.(gw:Table.Sorted), RelativeSource={RelativeSource Self}}" Value="Ascending">
+                            <Setter TargetName="ht" Property="Foreground" Value="{DynamicResource TextPrimary}" />
+                            <Setter TargetName="sortarrow" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="sortarrow" Property="Data" Value="{DynamicResource IconChevronUp}" />
+                            <Setter Property="AutomationProperties.ItemStatus" Value="sorted ascending" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Path=Column.(gw:Table.Sorted), RelativeSource={RelativeSource Self}}" Value="Descending">
+                            <Setter TargetName="ht" Property="Foreground" Value="{DynamicResource TextPrimary}" />
+                            <Setter TargetName="sortarrow" Property="Visibility" Value="Visible" />
+                            <Setter Property="AutomationProperties.ItemStatus" Value="sorted descending" />
+                        </DataTrigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

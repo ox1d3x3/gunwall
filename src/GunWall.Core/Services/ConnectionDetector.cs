@@ -298,6 +298,9 @@ public sealed class ConnectionDetector
         if (!alerts && !(strict && _fw.HasAllowedFolders)) return;
         if (alerts) r.ShowQueued = true;
 
+        // One search of the rules per program (0.99.246): a browser's 60 connections
+        // asked the same three questions 60 times, on every poll.
+        var decided = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         foreach (var c in conns)
         {
             if (c.RemoteAddress is "127.0.0.1" or "::1") continue;   // loopback is always permitted
@@ -305,10 +308,13 @@ public sealed class ConnectionDetector
             if (string.IsNullOrEmpty(proc.Path) || IsSelf(proc.Path)) continue;
 
             // A decided app never prompts again.
-            if (_fw.IsBlocked(proc.Path) || _fw.IsAllowed(proc.Path) || _fw.IsSilent(proc.Path)) continue;
+            if (!decided.TryGetValue(proc.Path, out bool known))
+                decided[proc.Path] = known = _fw.IsBlocked(proc.Path) || _fw.IsAllowed(proc.Path) || _fw.IsSilent(proc.Path);
+            if (known) continue;
 
             if (strict)
             {
+                decided[proc.Path] = true;   // one answer covers its other connections
                 if (AdoptFolder(r, proc.Name, proc.Path)) continue;
                 if (!alerts) continue;
                 // Zero Trust: already blocked by default-deny; ask once per session.

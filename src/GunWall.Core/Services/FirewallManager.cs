@@ -2851,11 +2851,6 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         SaveStore();
     }
 
-    /// <summary>Returns the stored hash for an app, or empty if none.</summary>
-    public string GetHash(string exePath) =>
-        _data.Rules.FirstOrDefault(r =>
-            string.Equals(r.ExecutablePath, exePath, StringComparison.OrdinalIgnoreCase))?.Hash ?? "";
-
     // ------------------------------------------------ settings
     public bool StartMinimized => Ui.StartMinimized;
     public bool AlwaysOnTop => Ui.AlwaysOnTop;

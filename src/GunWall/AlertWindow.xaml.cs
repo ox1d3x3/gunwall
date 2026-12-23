@@ -28,8 +28,8 @@ public partial class AlertWindow : Window
         DateTime Time);
 
     private readonly AlertInfo _info;
-    private readonly Action _onBlock;
-    private readonly Action? _onAllow;
+    private readonly Func<Task> _onBlock;
+    private readonly Func<Task>? _onAllow;
     private readonly bool _strictMode;
     private readonly int _timeoutSeconds;   // 0 = never auto-decide
     private readonly bool _defaultAllow;     // what happens on timeout
@@ -39,7 +39,7 @@ public partial class AlertWindow : Window
 
     private readonly GunWall.Services.GeoIpService? _firewallGeo;
 
-    private readonly Action<GunWall.Models.TemporaryAllow>? _onAllowFor;
+    private readonly Func<GunWall.Models.TemporaryAllow, Task>? _onAllowFor;
     private GunWall.Models.TemporaryAllow? _for;   // chosen under "Allow for" (0.99.241)
     private readonly Action? _onDismissed;
     /// <param name="onAllowFor">An allow that ends by itself - for an hour, until the
@@ -47,10 +47,10 @@ public partial class AlertWindow : Window
     /// "Allow until restart", in 0.99.235). The link is hidden without it.</param>
     /// <param name="waiting">How many more applications are queued behind this one.</param>
     /// <param name="onDismissed">Closed without an answer (0.99.242): no rule, ask again.</param>
-    public AlertWindow(AlertInfo info, Action onBlock, Action? onAllow = null, bool strictMode = false,
+    public AlertWindow(AlertInfo info, Func<Task> onBlock, Func<Task>? onAllow = null, bool strictMode = false,
                        int timeoutSeconds = 0, bool defaultAllow = false,
                        GunWall.Services.GeoIpService? geo = null,
-                       Action<GunWall.Models.TemporaryAllow>? onAllowFor = null, int waiting = 0,
+                       Func<GunWall.Models.TemporaryAllow, Task>? onAllowFor = null, int waiting = 0,
                        Action? onDismissed = null)
     {
         _firewallGeo = geo;
@@ -210,7 +210,7 @@ public partial class AlertWindow : Window
         _ => port.ToString()
     };
 
-    private void Allow_Click(object sender, RoutedEventArgs e)
+    private async void Allow_Click(object sender, RoutedEventArgs e)
     {
         if (_decided) return;
         _decided = true;
@@ -237,10 +237,11 @@ public partial class AlertWindow : Window
             return;
         }
 
+        IsEnabled = false;   // on screen until the rule is written, so a failure is shown (0.99.246)
         try
         {
-            if (_for is GunWall.Models.TemporaryAllow kind && _onAllowFor != null) _onAllowFor(kind);
-            else _onAllow?.Invoke();
+            if (_for is GunWall.Models.TemporaryAllow kind && _onAllowFor != null) await _onAllowFor(kind);
+            else if (_onAllow != null) await _onAllow();
         }
         catch (Exception ex)
         {
@@ -328,12 +329,13 @@ public partial class AlertWindow : Window
         catch { /* an animation is never a reason to fail a prompt */ }
     }
 
-    private void Block_Click(object sender, RoutedEventArgs e)
+    private async void Block_Click(object sender, RoutedEventArgs e)
     {
         if (_decided) return;
         _decided = true;
         StopCountdown();
-        try { _onBlock(); }
+        IsEnabled = false;
+        try { await _onBlock(); }
         catch (Exception ex)
         {
             ThemedMessageBox.Show($"Could not block: {ex.Message}", "GunWall",

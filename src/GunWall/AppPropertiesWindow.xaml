@@ -83,7 +83,7 @@
             </Grid>
 
             <TextBlock Text="Note" Foreground="{DynamicResource TextSecondary}" Margin="0,16,0,4" />
-            <TextBox x:Name="NoteBox" MinHeight="48" TextWrapping="Wrap" AcceptsReturn="True"
+            <TextBox x:Name="NoteBox" AutomationProperties.Name="Private note" MinHeight="48" TextWrapping="Wrap" AcceptsReturn="True"
                      VerticalScrollBarVisibility="Auto"
                      Background="{DynamicResource BgElevated}" Foreground="{DynamicResource TextPrimary}"
                      BorderBrush="{DynamicResource BorderBrush}" Padding="6"

@@ -87,6 +87,7 @@ public sealed class BlocklistDomainsWindow : Window
             ClearButtonEnabled = true,
             Margin = new Thickness(0, 0, 0, 6),
         };
+        System.Windows.Automation.AutomationProperties.SetName(_search, "Filter domains");
         _search.TextChanged += (_, _) =>
         {
             string q = _search.Text.Trim();
@@ -150,6 +151,7 @@ public sealed class BlocklistDomainsWindow : Window
             BorderBrush = Res("BorderBrush", Brushes.LightGray),
             Background = Res("BgElevated", Brushes.White),
         };
+        System.Windows.Automation.AutomationProperties.SetName(list, "Domains");
         VirtualizingPanel.SetIsVirtualizing(list, true);
         VirtualizingPanel.SetVirtualizationMode(list, VirtualizationMode.Recycling);
         root.Children.Add(list);

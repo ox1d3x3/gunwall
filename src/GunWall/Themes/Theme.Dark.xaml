@@ -30,7 +30,7 @@
     <SolidColorBrush x:Key="RowHover" Color="#08FFFFFF" />       <!-- 'row-hover': 3% white, half 'hover' -->
     <SolidColorBrush x:Key="TextPrimary" Color="#F5F6F7" />     <!-- 't1' -->
     <SolidColorBrush x:Key="TextSecondary" Color="#9AA1AB" />   <!-- 't2' -->
-    <SolidColorBrush x:Key="TextTertiary" Color="#646B75" />    <!-- 't3': metadata only; never load-bearing -->
+    <SolidColorBrush x:Key="TextTertiary" Color="#7C838E" />    <!-- 't3': metadata only; never load-bearing -->
     <SolidColorBrush x:Key="TextOnAccent" Color="#FFFFFF" />    <!-- 'on-brand' -->
     <SolidColorBrush x:Key="FocusRing" Color="#FF3B21" />
     <SolidColorBrush x:Key="AllowText" Color="#35D07F" />       <!-- 'ok' -->
@@ -52,7 +52,7 @@
     <SolidColorBrush x:Key="PromptPrimaryHover" Color="#FF6A55" />
     <SolidColorBrush x:Key="WarnText" Color="#FFB020" />        <!-- 'warn' -->
     <SolidColorBrush x:Key="WarnFill" Color="#21FFB020" />      <!-- 'warn-bg' -->
-    <SolidColorBrush x:Key="InfoText" Color="#646B75" />        <!-- neutral pill uses 't3' -->
+    <SolidColorBrush x:Key="InfoText" Color="#7C838E" />        <!-- neutral pill uses 't3' -->
     <SolidColorBrush x:Key="InfoFill" Color="#0FFFFFFF" />      <!-- 'neutral-bg' -->
     <SolidColorBrush x:Key="AccentSoft" Color="#24FF3B21" />
     <SolidColorBrush x:Key="GraphCursor" Color="#66F5F6F7" />

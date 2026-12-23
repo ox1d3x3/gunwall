@@ -222,7 +222,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
-                        <Button x:Name="DetailsButton" Grid.Column="0"
+                        <Button x:Name="DetailsButton" AutomationProperties.Name="Connection details" Grid.Column="0"
                                 Style="{StaticResource PromptChevron}" Click="Details_Click"
                                 ToolTip="Show everything known about this connection.">
                             <Path x:Name="DetailsChevron" Width="13" Height="13" Stretch="Uniform"

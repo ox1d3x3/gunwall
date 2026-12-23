@@ -1,5 +1,8 @@
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 
 namespace GunWall.Controls;
 
@@ -111,4 +114,73 @@ public static class Table
 
     public static void SetErrorCode(DependencyObject o, string v) => o.SetValue(ErrorCodeProperty, v);
     public static string GetErrorCode(DependencyObject o) => (string)o.GetValue(ErrorCodeProperty);
+
+    // ------------------------------------------------------- sorting (0.99.246)
+
+    /// <summary>On a GridViewColumn: the row property a click on its header sorts by -
+    /// the number or time itself, not the text the cell shows. Empty: does not sort.</summary>
+    public static readonly DependencyProperty SortByProperty =
+        DependencyProperty.RegisterAttached(
+            "SortBy", typeof(string), typeof(Table), new PropertyMetadata(""));
+
+    public static void SetSortBy(DependencyObject o, string v) => o.SetValue(SortByProperty, v);
+    public static string GetSortBy(DependencyObject o) => (string)o.GetValue(SortByProperty);
+
+    /// <summary>On a GridViewColumn: how its table is sorted by it now, or null. Read by
+    /// the header's template for the arrow; set only here.</summary>
+    public static readonly DependencyProperty SortedProperty =
+        DependencyProperty.RegisterAttached(
+            "Sorted", typeof(ListSortDirection?), typeof(Table), new PropertyMetadata(null));
+
+    public static void SetSorted(DependencyObject o, ListSortDirection? v) => o.SetValue(SortedProperty, v);
+    public static ListSortDirection? GetSorted(DependencyObject o) => (ListSortDirection?)o.GetValue(SortedProperty);
+
+    /// <summary>On a ListView: the column it is sorted by. Kept here because the
+    /// Applications table takes columns out when it is narrow, arrow and all.</summary>
+    private static readonly DependencyProperty SortedColumnProperty =
+        DependencyProperty.RegisterAttached("SortedColumn", typeof(GridViewColumn), typeof(Table));
+
+    static Table() =>
+        EventManager.RegisterClassHandler(typeof(GridViewColumnHeader), ButtonBase.ClickEvent, new RoutedEventHandler(Header_Click));
+
+    /// <summary>One click sorts, the second reverses, the third gives back the table's own
+    /// order. Only the view is sorted: the collection keeps its order, so a refresh still
+    /// changes only the rows that differ, and an unsorted table is untouched by any of this.</summary>
+    private static void Header_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not GridViewColumnHeader { Column: { } column } header || GetSortBy(column) is not { Length: > 0 } by) return;
+        DependencyObject? up = header;
+        while (up != null && up is not ListView) up = VisualTreeHelper.GetParent(up);
+        if (up is not ListView { View: GridView grid } list) return;
+
+        // Numbers start with the largest: the busiest program is what is looked for.
+        object? row = list.Items.Count > 0 ? list.Items[0] : null;
+        var first = row?.GetType().GetProperty(by)?.PropertyType is { IsPrimitive: true } t && t != typeof(bool)
+            ? ListSortDirection.Descending : ListSortDirection.Ascending;
+        ListSortDirection? next = GetSorted(column) is not { } now ? first
+            : now == first ? (ListSortDirection)(1 - (int)first) : null;
+
+        if (list.GetValue(SortedColumnProperty) is GridViewColumn before) SetSorted(before, null);
+        SetSorted(column, next);
+        list.SetValue(SortedColumnProperty, column);
+        var items = list.Items;
+        using (items.DeferRefresh())
+        {
+            items.SortDescriptions.Clear();
+            items.LiveSortingProperties.Clear();
+            if (next is { } direction)
+            {
+                items.SortDescriptions.Add(new SortDescription(by, direction));
+                // Equal rows by the first column, newest first in a log; left to
+                // themselves they change places at every refresh.
+                string then = GetSortBy(grid.Columns[0]);
+                if (then.Length > 0 && then != by)
+                    items.SortDescriptions.Add(new SortDescription(then, then == "Time" ? ListSortDirection.Descending : ListSortDirection.Ascending));
+                items.LiveSortingProperties.Add(by);
+            }
+            // Rows changed in place (the Applications list) move as their values do. Rows
+            // that cannot say they changed are replaced instead, and need no watching.
+            if (items.CanChangeLiveSorting) items.IsLiveSorting = next != null && row is INotifyPropertyChanged;
+        }
+    }
 }

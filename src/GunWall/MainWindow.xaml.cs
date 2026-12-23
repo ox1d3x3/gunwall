@@ -51,6 +51,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     // signed-in user (it cannot write the data folder), else the data folder.
     private static string UsageHistoryPath =>
         Services.ProfilePaths.WindowFileIn("usage-history.json");
+    private static string KnownFilesPath =>
+        Services.ProfilePaths.WindowFileIn("known-files.json");
     private readonly RangeObservableCollection<CountryStat> _trafficCountries = new();
     private readonly RangeObservableCollection<AppStat> _trafficApps = new();
 
@@ -61,11 +63,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private bool _dnsVisible;
     private const int MaxDnsLog = 500;
 
-    // §VT automatic VirusTotal checks: queue of exe paths awaiting a lookup, a
-    // session cache of computed hashes, and a guard so each path queues once.
+    // §VT automatic VirusTotal checks: queue of exe paths awaiting a lookup, and a
+    // guard so each version of a file (path and hash) queues once.
     private readonly Queue<string> _vtQueue = new();
     private readonly HashSet<string> _vtQueued = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, string> _vtHashByPath = new(StringComparer.OrdinalIgnoreCase);
 
     // §6 domain heuristics: notify once per suspicious-looking domain.
     private readonly HashSet<string> _dgaSeen = new(StringComparer.OrdinalIgnoreCase);
@@ -323,6 +324,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         // file read and Initialize() still owns everything else.
         if (!Remote) ClaimEngine();
         _firewall.EnsureSettingsLoaded();
+        _ = Task.Run(() => Services.KnownFiles.Load(KnownFilesPath));   // publishers from last time, until checked again
         // Timed work (temporary-block expiry, the end of a pause) runs here on the
         // UI thread, where every other engine call runs - not on the thread pool.
         _engineLocal.TimerContext = System.Threading.SynchronizationContext.Current;
@@ -520,7 +522,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             StartUpdateCheckLoop();
             _ = OfferFirstRunDownloadsAsync();
 
-            AboutText.Text = $"GunWall v0.99.245.3 - free, open-source, no telemetry. " +
+            AboutText.Text = $"GunWall v0.99.246 - free, open-source, no telemetry. " +
                              $"Your profile is saved at: {_firewall.ProfileFolder}";
 
             // Try event-driven detection (kernel net events). If it starts, it
@@ -569,6 +571,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (!Remote) _detection.StartPolling();   // the service detects for a window that uses it
         if (_engineReady) ShowPromptsQueuedByService();
         _ = VtLoopAsync(_cts.Token);
+        _ = KeepFilesLoopAsync(_cts.Token);
     }
 
     private void OnClosed(object? sender, EventArgs e)
@@ -2195,6 +2198,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             Padding = new Thickness(10, 6, 10, 6),
             VerticalContentAlignment = VerticalAlignment.Center,
         };
+        System.Windows.Automation.AutomationProperties.SetName(defaultCombo, "When no rule matches");
         defaultCombo.Items.Add(new ComboBoxItem { Content = "Allow (default)", Tag = "allow" });
         defaultCombo.Items.Add(new ComboBoxItem { Content = "Block everything else", Tag = "block" });
         defaultCombo.SelectedIndex = work.DefaultBlock ? 1 : 0;
@@ -2284,6 +2288,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         actionCombo.Items.Add(new ComboBoxItem { Content = "Block", Tag = "block" });
         actionCombo.Items.Add(new ComboBoxItem { Content = "Allow", Tag = "allow" });
         actionCombo.SelectedIndex = 0;
+        System.Windows.Automation.AutomationProperties.SetName(actionCombo, "Rule action");
         var typeCombo = new ComboBox
         {
             MinWidth = 110,
@@ -2295,6 +2300,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                  ("ASN", "asn"), ("IP", "ip"), ("IP range", "cidr"), ("Scope", "scope"), ("Any", "any") })
             typeCombo.Items.Add(new ComboBoxItem { Content = label, Tag = tag });
         typeCombo.SelectedIndex = 0;
+        System.Windows.Automation.AutomationProperties.SetName(typeCombo, "Rule applies to");
         // Takes the remaining width instead of a fixed 140px. This holds domains and
         // pasted URLs, which are routinely longer than that - a person could not
         // see what they had typed while typing it.
@@ -2314,6 +2320,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             VerticalContentAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 6, 0),
         };
+        System.Windows.Automation.AutomationProperties.SetName(valueBox, "Domain, country, ASN or address");
         // Matched to the fields beside it. Left at Height = 28 it would sit short
         // against controls that now size themselves.
         var addBtn = new Button { Content = "Add rule", Padding = new Thickness(14, 6, 14, 6) };
@@ -3273,14 +3280,14 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
 
         var win = new ReviewAppsWindow(batch, _firewall.StrictMode,
-            onAllow: a =>
+            onAllow: async a =>
             {
-                PromptAllow(a.ExePath, a.ProcessName, null, undoToast: false);
+                await PromptAllow(a.ExePath, a.ProcessName, null, undoToast: false);
                 Services.DiagnosticLog.Log($"Review window: allowed {a.ProcessName}.");
             },
-            onBlock: a =>
+            onBlock: async a =>
             {
-                PromptBlock(a.ExePath, a.ProcessName, undoToast: false);
+                await PromptBlock(a.ExePath, a.ProcessName, undoToast: false);
                 Services.DiagnosticLog.Log($"Review window: blocked {a.ProcessName}.");
             });
         win.Closed += (_, _) => { _alertOpen = false; ShowNextAlert(); };
@@ -3397,31 +3404,52 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         return $"{bytes / (1024.0 * 1024 * 1024):0.00} GB";
     }
 
-    // ================================================================ lists
+    // ================================================================ decisions
+    private Task _engineQueue = Task.CompletedTask;
+
+    /// <summary>
+    /// Runs a change to the rules without holding the window (0.99.246). The service
+    /// takes up to 800 ms to write one, and the window was frozen for all of it. One at
+    /// a time, in the order they were made. The caller awaits it, inside its own try:
+    /// a refusal arrives there as it did before.
+    ///
+    /// Inside <paramref name="work"/> call only members the service answers. The
+    /// window's own copy of the profile belongs to this thread, and so does an engine
+    /// running in this process - which is why without the service it runs right here.
+    /// </summary>
+    private Task OffWindow(Action work)
+    {
+        if (!Remote) { work(); return Task.CompletedTask; }
+        return _engineQueue = _engineQueue.ContinueWith(_ => work(), CancellationToken.None,
+                                                        TaskContinuationOptions.None, TaskScheduler.Default);
+    }
+
     /// <summary>A popup's Allow (0.99.240: timed - a 661 ms freeze after a popup answer
     /// could not be attributed; the call goes to the background service and waits).</summary>
-    private void PromptAllow(string exePath, string name, TemporaryAllow? temp, bool undoToast = true)
+    private async Task PromptAllow(string exePath, string name, TemporaryAllow? temp, bool undoToast = true)
     {
-        IReadOnlyList<DecisionSnapshot>? before;
-        using (PerfMonitor.Measure("PromptAllow"))
+        IReadOnlyList<DecisionSnapshot>? before = null;
+        await OffWindow(() =>
         {
+            using var _perf = PerfMonitor.Measure("PromptAllow");
             before = CaptureForUndo(new[] { (exePath, name) });
             if (temp is TemporaryAllow kind) _firewall.AllowAppFor(exePath, name, kind);
             else _firewall.AllowApp(exePath, name);
-        }
+        });
         Decided(name, exePath, AllowedWords(temp), before, undoToast);
         RebuildAppsListIfShown();
     }
 
     /// <summary>A popup's Block, timed like PromptAllow.</summary>
-    private void PromptBlock(string exePath, string name, bool undoToast = true)
+    private async Task PromptBlock(string exePath, string name, bool undoToast = true)
     {
-        IReadOnlyList<DecisionSnapshot>? before;
-        using (PerfMonitor.Measure("PromptBlock"))
+        IReadOnlyList<DecisionSnapshot>? before = null;
+        await OffWindow(() =>
         {
+            using var _perf = PerfMonitor.Measure("PromptBlock");
             before = CaptureForUndo(new[] { (exePath, name) });
             _firewall.BlockApp(exePath, name);
-        }
+        });
         Decided(name, exePath, "blocked", before, undoToast);
         RebuildAppsListIfShown();
     }
@@ -3458,19 +3486,22 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private const int UndoToastMs = 6000;
 
     /// <summary>Puts every program in <paramref name="d"/> back as it was before.</summary>
-    private void UndoDecision(RecentDecision d)
+    private async void UndoDecision(RecentDecision d)
     {
         if (d.Undo is not { Count: > 0 } undo || !_recent.Items.Contains(d)) return;
+        _recent.Remove(d);   // first: a second press while the service works does nothing
         try
         {
-            using (PerfMonitor.Measure("UndoDecision"))
+            await OffWindow(() =>
+            {
+                using var _perf = PerfMonitor.Measure("UndoDecision");
                 foreach (var snap in undo.Reverse()) _firewall.RestoreDecision(snap);
-            _recent.Remove(d);
+            });
             Services.DiagnosticLog.Log($"Undo: {d.Name} - {d.What} undone ({undo.Count} program(s)).");
             RebuildAppsListIfShown();
             ToastWindow.Show("Undone", undo.Count > 1 ? $"{undo.Count} programs are back as they were." : $"{d.Name} is back as it was.", "info", 3000);
         }
-        catch (Exception ex) { ShowError(ex); }
+        catch (Exception ex) { _recent.Add(d); ShowError(ex); }
     }
 
     /// <summary>Rebuilds the Applications list only when it is on screen (0.99.240).
@@ -3530,7 +3561,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             if (notes.TryGetValue(a.ExecutablePath, out var note)) { a.Temporary = note.Temporary; a.TemporaryNote = note.Note; }
             else { a.Temporary = false; a.TemporaryNote = ""; }
             a.Silent = _firewall.IsSilent(a.ExecutablePath);
-            a.Hash = _firewall.GetHash(a.ExecutablePath);
+            a.Hash = HashService.IfKnown(a.ExecutablePath) ?? "";
             a.Category = ComputeCategory(a.ExecutablePath);
             // Peek, never compute: an application that appeared after launch is not
             // cached, and verifying it here took 805 ms on the UI thread (0.99.154
@@ -4339,7 +4370,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
     }
 
-    private void CloseConn_Click(object sender, RoutedEventArgs e)
+    private async void CloseConn_Click(object sender, RoutedEventArgs e)
     {
         if (ConnList.SelectedItem is not ConnectionInfo c) return;
         if (!c.Protocol.StartsWith("TCP", StringComparison.OrdinalIgnoreCase))
@@ -4350,8 +4381,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         // Through the engine (0.99.229): closing needs an administrator, which the
         // service is and this window, using it, no longer is.
-        bool ok;
-        try { ok = _firewall.CloseTcpConnection(c.LocalAddress, c.LocalPort, c.RemoteAddress, c.RemotePort); }
+        bool ok = false;
+        try { await OffWindow(() => ok = _firewall.CloseTcpConnection(c.LocalAddress, c.LocalPort, c.RemoteAddress, c.RemotePort)); }
         catch (Exception ex) { Services.DiagnosticLog.LogException("CloseConn", ex); ok = false; }
         if (ok)
         {
@@ -4377,7 +4408,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         return "";
     }
 
-    private void BlockConnApp_Click(object sender, RoutedEventArgs e)
+    private async void BlockConnApp_Click(object sender, RoutedEventArgs e)
     {
         if (!RequireEngine()) return;
         if (ConnList.SelectedItem is not ConnectionInfo c) return;
@@ -4390,31 +4421,32 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         try
         {
-            _firewall.BlockApp(path, c.ProcessName);
+            await OffWindow(() => _firewall.BlockApp(path, c.ProcessName));
             ThemedMessageBox.Show($"Blocked {c.ProcessName}.", "GunWall",
                 MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex) { ShowError(ex); }
     }
 
-    private void BlockAndCloseConn_Click(object sender, RoutedEventArgs e)
+    private async void BlockAndCloseConn_Click(object sender, RoutedEventArgs e)
     {
         if (!RequireEngine()) return;
         if (ConnList.SelectedItem is not ConnectionInfo c) return;
         string path = ResolveConnPath(c);
         try
         {
-            if (!string.IsNullOrEmpty(path) && System.IO.File.Exists(path))
-                _firewall.BlockApp(path, c.ProcessName);
-
             // Close every current TCP connection belonging to that process.
+            bool block = !string.IsNullOrEmpty(path) && System.IO.File.Exists(path);
+            var open = _lastConns.Where(x => x.ProcessId == c.ProcessId &&
+                                             x.Protocol.StartsWith("TCP", StringComparison.OrdinalIgnoreCase)).ToList();
             int closed = 0;
-            foreach (var other in _lastConns.Where(x => x.ProcessId == c.ProcessId &&
-                                                        x.Protocol.StartsWith("TCP", StringComparison.OrdinalIgnoreCase)))
+            await OffWindow(() =>
             {
-                if (_firewall.CloseTcpConnection(other.LocalAddress, other.LocalPort,
-                        other.RemoteAddress, other.RemotePort)) closed++;
-            }
+                if (block) _firewall.BlockApp(path, c.ProcessName);
+                foreach (var other in open)
+                    if (_firewall.CloseTcpConnection(other.LocalAddress, other.LocalPort,
+                            other.RemoteAddress, other.RemotePort)) closed++;
+            });
             _firewall.EventLog($"Blocked {c.ProcessName} and closed {closed} connection(s)");
             RebuildConnList();
             ThemedMessageBox.Show($"Blocked {c.ProcessName} and closed {closed} active connection(s).",
@@ -4459,7 +4491,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         using var _perf = PerfMonitor.Measure("GraphTimer_Tick");
         try
         {
-            var (rx, tx) = _monitor.GetCumulativeBytes();
+            var (rx, tx) = _monitor.ReadKnownAdapters();
             var now = DateTime.UtcNow;
             if (_gLastRx >= 0)
             {
@@ -4653,7 +4685,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         if (paths.Count == 0) return;
         foreach (var p in paths) _appFillQueued.Add(p);
-        WarmAppCaches(paths, () => Dispatcher.BeginInvoke(new Action(() =>
+        bool hash = !string.IsNullOrWhiteSpace(_firewall.VirusTotalApiKey);
+        WarmAppCaches(paths, hash, () => Dispatcher.BeginInvoke(new Action(() =>
         {
             foreach (var p in paths) _appFillDone.Add(p);
             // Redraw only if the list is on screen. Unconditionally (0.99.160) it rebuilt
@@ -4670,7 +4703,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool SetThreadPriority(IntPtr thread, int priority);
 
-    private static void WarmAppCaches(List<string> paths, Action? done = null)
+    private static void WarmAppCaches(List<string> paths, bool hash, Action? done = null)
     {
         if (paths.Count == 0) return;
         string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
@@ -4690,9 +4723,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                     {
                         try { Services.SignatureService.Verify(path); } catch { }
                     }
+                    if (hash) HashService.Compute(path);   // for VirusTotal; never throws
                     try { Services.IconService.GetIcon(path); } catch { }
                 }
             }
+            Services.KnownFiles.Save(KnownFilesPath);
             try { done?.Invoke(); } catch { }
             // Creating the icons gave this thread a Dispatcher it will never run.
             try { System.Windows.Threading.Dispatcher.FromThread(System.Threading.Thread.CurrentThread)?.InvokeShutdown(); }
@@ -4705,6 +4740,25 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         };
         t.SetApartmentState(System.Threading.ApartmentState.STA);
         t.Start();
+    }
+
+    /// <summary>Every five minutes (0.99.246): saves the usage history, which only Exit
+    /// saved before - a restart of Windows lost the day - and checks the listed programs
+    /// again, so an updated file shows its own publisher and VirusTotal verdict. An
+    /// unchanged file costs a stat.</summary>
+    private async Task KeepFilesLoopAsync(CancellationToken ct)
+    {
+        while (true)
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromMinutes(5), ct);
+                await Task.Run(() => _usage.SaveTo(UsageHistoryPath), ct);
+                WarmAppCaches(_appFillDone.ToList(), !string.IsNullOrWhiteSpace(_firewall.VirusTotalApiKey));
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception ex) { Services.DiagnosticLog.LogException("KeepFilesLoop", ex); }
+        }
     }
 
     private static List<string> DistinctPaths(IEnumerable<string?> paths) =>
@@ -5192,7 +5246,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         ["PATH"]        = (300, 120, 0),
         ["CONNS"]       = (86, 86, 0),
         ["STATUS"]      = (90, 90, 0),
-        ["BLOCKLISTS"]  = (110, 110, 2),
+        ["BLOCKLISTS"]  = (114, 114, 2),
         ["ACTIVITY"]    = (106, 106, 3),
         ["ACTION"]      = (100, 100, 0),
     };
@@ -5535,6 +5589,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 BorderThickness = new Thickness(0),
                 Padding = new Thickness(12)
             };
+            System.Windows.Automation.AutomationProperties.SetName(box, "Error log");
             box.SetResourceReference(BackgroundProperty, "BgCard");
             box.SetResourceReference(ForegroundProperty, "TextPrimary");
 
@@ -6035,14 +6090,19 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         _appActionsPending.Add(path);
         app.Status = block ? AppStatus.Blocked : AppStatus.Allowed;
         FlashRow(app, newRow: false);
-        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() =>
+        string name = app.Name;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(async () =>
         {
             try
             {
                 // Read before the change, after the row has redrawn (0.99.241).
-                var before = CaptureForUndo(new[] { (path, app.Name) });
-                if (block) _firewall.BlockApp(path, app.Name);
-                else       _firewall.AllowApp(path, app.Name);
+                IReadOnlyList<DecisionSnapshot>? before = null;
+                await OffWindow(() =>
+                {
+                    before = CaptureForUndo(new[] { (path, name) });
+                    if (block) _firewall.BlockApp(path, name);
+                    else       _firewall.AllowApp(path, name);
+                });
                 Decided(app.Name, path, block ? "blocked" : "allowed", before);
             }
             catch (Exception ex)
@@ -6204,10 +6264,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     /// <summary>Allow, Allow for or Block on every selected row (0.99.241, Mahabub
     /// 2026-11-17: bulk actions). One Undo puts them all back.</summary>
-    private void DecideSelected(bool block, TemporaryAllow? temp)
+    private async void DecideSelected(bool block, TemporaryAllow? temp)
     {
         if (!RequireEngine()) return;
-        var apps = AppsList.SelectedItems.OfType<AppInfo>().ToList();
+        var apps = AppsList.SelectedItems.OfType<AppInfo>().Where(a => !_appActionsPending.Contains(a.ExecutablePath)).ToList();
         if (apps.Count == 0) return;
         if (block)
         {
@@ -6222,20 +6282,32 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                     return;
             }
         }
-        var before = CaptureForUndo(apps.Select(a => (a.ExecutablePath, a.Name)));
+        // Shown at once, like one row's button; the rebuild below shows what is true.
+        var chosen = apps.Select(a => (Path: a.ExecutablePath, a.Name)).ToList();
+        foreach (var a in apps)
+        {
+            _appActionsPending.Add(a.ExecutablePath);
+            a.Status = block ? AppStatus.Blocked : AppStatus.Allowed;
+        }
+        IReadOnlyList<DecisionSnapshot>? before = null;
         int done = 0;
-        using (PerfMonitor.Measure("DecideSelected"))
-            foreach (var a in apps)
+        await OffWindow(() =>
+        {
+            using var _perf = PerfMonitor.Measure("DecideSelected");
+            before = CaptureForUndo(chosen);
+            foreach (var (path, name) in chosen)
             {
                 try
                 {
-                    if (block) _firewall.BlockApp(a.ExecutablePath, a.Name);
-                    else if (temp is TemporaryAllow kind) _firewall.AllowAppFor(a.ExecutablePath, a.Name, kind);
-                    else _firewall.AllowApp(a.ExecutablePath, a.Name);
+                    if (block) _firewall.BlockApp(path, name);
+                    else if (temp is TemporaryAllow kind) _firewall.AllowAppFor(path, name, kind);
+                    else _firewall.AllowApp(path, name);
                     done++;
                 }
                 catch (Exception ex) { Services.DiagnosticLog.LogException("DecideSelected", ex); }
             }
+        });
+        foreach (var (path, _) in chosen) _appActionsPending.Remove(path);
         string what = block ? "blocked" : AllowedWords(temp);
         Services.DiagnosticLog.Log($"Applications: {done} of {apps.Count} selected application(s) {what}.");
         if (done > 0)
@@ -6289,7 +6361,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     /// <summary>"Allow a folder" (0.99.241, Mahabub 2026-11-17: Q1 = A): every program
     /// in it, and in the folders inside it, connects without asking. Folders anyone
     /// can write to are refused (FolderAllows.Refusal); the engine checks again.</summary>
-    private void AllowFolderFlow(string? start)
+    private async void AllowFolderFlow(string? start)
     {
         if (!RequireEngine()) return;
         var dlg = new OpenFolderDialog { Title = "Choose a folder - every program in it will be allowed" };
@@ -6327,7 +6399,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         try
         {
-            int now = _firewall.AddAllowedFolder(folder);
+            int now = 0;
+            await OffWindow(() => now = _firewall.AddAllowedFolder(folder));
             Services.DiagnosticLog.Log($"Folder allowed from the Applications page: {folder} ({now} program(s) allowed now).");
             RebuildAppsList();
             if (!_firewall.StrictMode)
@@ -6341,7 +6414,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         catch (Exception ex) { ShowError(ex); }
     }
 
-    private void StopAllowingFolder_Click(object sender, RoutedEventArgs e)
+    private async void StopAllowingFolder_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not MenuItem { Tag: string folder }) return;
         if (!RequireEngine()) return;
@@ -6352,7 +6425,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             return;
         try
         {
-            int n = _firewall.RemoveAllowedFolder(folder);
+            int n = 0;
+            await OffWindow(() => n = _firewall.RemoveAllowedFolder(folder));
             Services.DiagnosticLog.Log($"Folder no longer allowed (Applications page): {folder} ({Math.Max(n, 0)} rule(s) removed).");
             RebuildAppsList();
             ToastWindow.Show("Folder no longer allowed", n > 0 ? $"{n} program(s) it allowed will ask again." : folder, "info", 4000);
@@ -6383,7 +6457,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }));
     }
 
-    private void BrowseBlock_Click(object sender, RoutedEventArgs e)
+    private async void BrowseBlock_Click(object sender, RoutedEventArgs e)
     {
         if (!RequireEngine()) return;
         var dlg = new OpenFileDialog
@@ -6396,8 +6470,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         try
         {
             string name = System.IO.Path.GetFileNameWithoutExtension(dlg.FileName);
-            var before = CaptureForUndo(new[] { (dlg.FileName, name) });
-            _firewall.BlockApp(dlg.FileName, name);
+            string file = dlg.FileName;
+            IReadOnlyList<DecisionSnapshot>? before = null;
+            await OffWindow(() =>
+            {
+                before = CaptureForUndo(new[] { (file, name) });
+                _firewall.BlockApp(file, name);
+            });
             Decided(name, dlg.FileName, "blocked", before);
             RebuildAppsList();
         }
@@ -6410,7 +6489,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     /// <summary>"Allow an app" (0.99.239): programs chosen ahead of time connect without
     /// ever asking - a launcher and its games, so nobody has to leave a game to answer
     /// a popup. Several files can be chosen at once.</summary>
-    private void BrowseAllow_Click(object sender, RoutedEventArgs e)
+    private async void BrowseAllow_Click(object sender, RoutedEventArgs e)
     {
         if (!RequireEngine()) return;
         var dlg = new OpenFileDialog
@@ -6424,13 +6503,17 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         {
             int done = 0;
             var chosen = dlg.FileNames.Select(f => (f, System.IO.Path.GetFileNameWithoutExtension(f))).ToList();
-            var before = CaptureForUndo(chosen);
-            foreach (string file in dlg.FileNames)
+            IReadOnlyList<DecisionSnapshot>? before = null;
+            await OffWindow(() =>
             {
-                _firewall.AllowApp(file, System.IO.Path.GetFileNameWithoutExtension(file));
-                Services.DiagnosticLog.Log($"Allowed ahead of time: {System.IO.Path.GetFileName(file)}.");
-                done++;
-            }
+                before = CaptureForUndo(chosen);
+                foreach (var (file, name) in chosen)
+                {
+                    _firewall.AllowApp(file, name);
+                    Services.DiagnosticLog.Log($"Allowed ahead of time: {System.IO.Path.GetFileName(file)}.");
+                    done++;
+                }
+            });
             if (done > 0 && _firewall.StrictMode)
                 Decided(done == 1 ? chosen[0].Item2 : $"{done} programs", done == 1 ? chosen[0].f : "", "allowed", before);
             RebuildAppsList();
@@ -6446,7 +6529,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     /// rule and everything kept for the program go, and it is asked about the next
     /// time it connects. Asked first - in Zero Trust a forgotten program is blocked
     /// until it is answered again.</summary>
-    private void ForgetApps_Click(object sender, RoutedEventArgs e)
+    private async void ForgetApps_Click(object sender, RoutedEventArgs e)
     {
         if (!RequireEngine()) return;
         var apps = AppsList.SelectedItems.OfType<AppInfo>().ToList();
@@ -6463,10 +6546,15 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             return;
         try
         {
-            var before = CaptureForUndo(apps.Select(a => (a.ExecutablePath, a.Name)));
+            var chosen = apps.Select(a => (Path: a.ExecutablePath, a.Name)).ToList();
+            IReadOnlyList<DecisionSnapshot>? before = null;
             int n = 0;
-            foreach (var a in apps)
-                if (_firewall.ForgetApp(a.ExecutablePath)) n++;
+            await OffWindow(() =>
+            {
+                before = CaptureForUndo(chosen);
+                foreach (var (path, _) in chosen)
+                    if (_firewall.ForgetApp(path)) n++;
+            });
             Services.DiagnosticLog.Log($"Applications: {n} of {apps.Count} selected application(s) removed from the list.");
             // Undo puts the Allow or Block back; notes, scopes and timed blocks are gone.
             if (n > 0) Decided(what, apps.Count == 1 ? apps[0].ExecutablePath : "", "removed from the list",
@@ -6485,17 +6573,17 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     private void RefreshApps_Click(object sender, RoutedEventArgs e) => RebuildAppsList();
 
-    private void MuteApp_Click(object sender, RoutedEventArgs e)
+    private async void MuteApp_Click(object sender, RoutedEventArgs e)
     {
         if (AppsList.SelectedItem is not AppInfo app) return;
-        try { _firewall.SetSilent(app.ExecutablePath, app.Name, true); RebuildAppsList(); }
+        try { await OffWindow(() => _firewall.SetSilent(app.ExecutablePath, app.Name, true)); RebuildAppsList(); }
         catch (Exception ex) { ShowError(ex); }
     }
 
-    private void UnmuteApp_Click(object sender, RoutedEventArgs e)
+    private async void UnmuteApp_Click(object sender, RoutedEventArgs e)
     {
         if (AppsList.SelectedItem is not AppInfo app) return;
-        try { _firewall.SetSilent(app.ExecutablePath, app.Name, false); RebuildAppsList(); }
+        try { await OffWindow(() => _firewall.SetSilent(app.ExecutablePath, app.Name, false)); RebuildAppsList(); }
         catch (Exception ex) { ShowError(ex); }
     }
 
@@ -6569,7 +6657,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         return null;
     }
 
-    private void Properties_Click(object sender, RoutedEventArgs e)
+    private async void Properties_Click(object sender, RoutedEventArgs e)
     {
         var app = AppsList.SelectedItem as AppInfo;
         Services.DiagnosticLog.Log($"Properties_Click fired; path='{app?.ExecutablePath ?? "<null>"}'");
@@ -6581,7 +6669,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             Services.DiagnosticLog.Log("Properties: showing dialog...");
             bool? changed = win.ShowDialog();
             Services.DiagnosticLog.Log($"Properties: dialog closed (result={changed}).");
-            if (changed == true) RebuildAppsList(); // a rule was applied from the dialog
+            if (win.BlockIt is bool block)   // Allow or Block was pressed in the dialog
+            {
+                if (block) await PromptBlock(app.ExecutablePath, app.Name);
+                else await PromptAllow(app.ExecutablePath, app.Name, null);
+            }
         }
         catch (Exception ex) { Services.DiagnosticLog.LogException("Properties", ex); ShowError(ex); }
     }
@@ -7308,10 +7400,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (string.IsNullOrWhiteSpace(_firewall.VirusTotalApiKey)) return;
         if (string.IsNullOrEmpty(a.ExecutablePath) || a.IsStoreApp) return;
 
-        // Hash: prefer the rule's stored hash, else this session's computed one.
-        string hash = a.Hash;
-        if (string.IsNullOrEmpty(hash))
-            _vtHashByPath.TryGetValue(a.ExecutablePath, out hash!);
+        // The hash of the file as it is now. The one stored with the rule is from when
+        // the rule was made: after an update it kept showing the old file's verdict (0.99.246).
+        string? hash = HashService.IfKnown(a.ExecutablePath);
+        string version = a.ExecutablePath + "|" + hash;
 
         if (hash == "")   // we tried to hash this file and couldn't (locked/protected)
             return;
@@ -7328,13 +7420,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
             // Refresh very old verdicts in the background (result keeps showing).
             if ((DateTime.UtcNow - cached.CheckedUtc).TotalDays > 30 &&
-                _vtQueued.Add(a.ExecutablePath))
+                _vtQueued.Add(version))
                 _vtQueue.Enqueue(a.ExecutablePath);
             return;
         }
 
-        // Not cached yet: queue one automatic check for this path.
-        if (_vtQueued.Add(a.ExecutablePath)) _vtQueue.Enqueue(a.ExecutablePath);
+        // Not cached yet: queue one automatic check for this version of the file.
+        if (_vtQueued.Add(version)) _vtQueue.Enqueue(a.ExecutablePath);
         a.VtText = "Checking\u2026"; a.VtLevel = "pending";
     }
 
@@ -7356,13 +7448,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
                 string path = _vtQueue.Dequeue();
 
-                // Resolve the hash (stored rule hash, else compute off-thread once).
-                string hash = _firewall.GetHash(path);
-                if (string.IsNullOrEmpty(hash) && !_vtHashByPath.TryGetValue(path, out hash!))
-                {
-                    hash = await Task.Run(() => HashService.Compute(path), ct) ?? "";
-                    _vtHashByPath[path] = hash; // "" is remembered too: unhashable
-                }
+                string hash = await Task.Run(() => HashService.Compute(path), ct);
                 if (string.IsNullOrEmpty(hash)) continue;
 
                 if (_firewall.GetVtCached(hash) is { } fresh &&
@@ -7373,7 +7459,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
                 if (result.Ok)
                 {
-                    _firewall.SaveVtResult(hash, true, result.Malicious, result.Total);
+                    await OffWindow(() => _firewall.SaveVtResult(hash, true, result.Malicious, result.Total));
                     if (result.Malicious > 0)
                     {
                         string name = System.IO.Path.GetFileNameWithoutExtension(path);
@@ -7393,12 +7479,12 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 }
                 else if (result.Message.Contains("Not found", StringComparison.OrdinalIgnoreCase))
                 {
-                    _firewall.SaveVtResult(hash, false, 0, 0);
+                    await OffWindow(() => _firewall.SaveVtResult(hash, false, 0, 0));
                 }
                 else if (result.Message.Contains("rate limit", StringComparison.OrdinalIgnoreCase))
                 {
                     // Put it back and let the quota window pass.
-                    if (_vtQueued.Contains(path)) _vtQueue.Enqueue(path);
+                    _vtQueue.Enqueue(path);
                     await Task.Delay(65_000, ct);
                     continue;
                 }
@@ -7428,9 +7514,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             return;
         }
 
-        string hash = _firewall.GetHash(app.ExecutablePath);
-        if (string.IsNullOrEmpty(hash))
-            hash = HashService.Compute(app.ExecutablePath);
+        string path = app.ExecutablePath;
+        string hash = await Task.Run(() => HashService.Compute(path));
         if (string.IsNullOrEmpty(hash))
         {
             ThemedMessageBox.Show("Could not read this file to hash it (it may be protected).",
@@ -7439,10 +7524,14 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
 
         var result = await VirusTotalService.LookupAsync(hash, _firewall.VirusTotalApiKey);
-        if (result.Ok)
-            _firewall.SaveVtResult(hash, true, result.Malicious, result.Total);
-        else if (result.Message.Contains("Not found", StringComparison.OrdinalIgnoreCase))
-            _firewall.SaveVtResult(hash, false, 0, 0);
+        try
+        {
+            if (result.Ok)
+                await OffWindow(() => _firewall.SaveVtResult(hash, true, result.Malicious, result.Total));
+            else if (result.Message.Contains("Not found", StringComparison.OrdinalIgnoreCase))
+                await OffWindow(() => _firewall.SaveVtResult(hash, false, 0, 0));
+        }
+        catch (Exception ex) { Services.DiagnosticLog.LogException("ScanVt", ex); }   // the answer is still shown
         var icon = result.Ok && result.Malicious == 0 ? MessageBoxImage.Information
                  : result.Ok ? MessageBoxImage.Warning
                  : MessageBoxImage.Error;
@@ -7499,6 +7588,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             Tag = cat.Key,
             IsChecked = on
         };
+        System.Windows.Automation.AutomationProperties.SetName(toggle, cat.Name);
         toggle.Click += Blocklist_Click;
         _blocklistToggles.Add(toggle);
         DockPanel.SetDock(toggle, Dock.Right);
@@ -7712,6 +7802,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             Tag = preset.Key,
             IsChecked = _firewall.IsSystemRuleOn(preset.Key)
         };
+        System.Windows.Automation.AutomationProperties.SetName(toggle, preset.Name);
         toggle.Click += SystemRule_Click;
         DockPanel.SetDock(toggle, Dock.Right);
 
@@ -7781,7 +7872,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     }
 
     // ================================================================ temporary rules
-    private void BlockDirection_Click(object sender, RoutedEventArgs e)
+    private async void BlockDirection_Click(object sender, RoutedEventArgs e)
     {
         if (!RequireEngine()) return;
         if (AppsList.SelectedItem is not AppInfo app) return;
@@ -7789,7 +7880,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         try
         {
             bool outbound = dir == "out";
-            _firewall.BlockAppDirection(app.ExecutablePath, app.Name, outbound);
+            await OffWindow(() => _firewall.BlockAppDirection(app.ExecutablePath, app.Name, outbound));
             RebuildAppsList();
             ThemedMessageBox.Show($"{app.Name} is now blocked for {(outbound ? "outbound" : "inbound")} " +
                 "connections only.", "GunWall", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -7826,7 +7917,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
     }
 
-    private void ScopeBlock_Click(object sender, RoutedEventArgs e)
+    private async void ScopeBlock_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not MenuItem mi || mi.Tag is not string scope) return;
         if (AppsList.SelectedItem is not AppInfo app) { mi.IsChecked = !mi.IsChecked; return; }
@@ -7834,6 +7925,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         try
         {
             // The checkable item has already toggled to the desired state.
+            bool on = mi.IsChecked;
             if (scope == "p2p")
             {
                 if (mi.IsChecked && !(_dnsResolver?.Running ?? false))
@@ -7841,11 +7933,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                         "P2P/direct blocking watches which IPs were resolved through GunWall's DNS resolver. " +
                         "The resolver isn't running, so enforcement begins once you enable it (DNS panel).",
                         "GunWall", MessageBoxButton.OK, MessageBoxImage.Information);
-                _firewall.SetP2pBlock(app.ExecutablePath, mi.IsChecked);
+                await OffWindow(() => _firewall.SetP2pBlock(app.ExecutablePath, on));
             }
             else
             {
-                _firewall.SetScopeBlock(app.ExecutablePath, scope, mi.IsChecked);
+                await OffWindow(() => _firewall.SetScopeBlock(app.ExecutablePath, scope, on));
             }
             RebuildAppsList();
         }
@@ -7856,7 +7948,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
     }
 
-    private void BlockTemp_Click(object sender, RoutedEventArgs e)
+    private async void BlockTemp_Click(object sender, RoutedEventArgs e)
     {
         if (!RequireEngine()) return;
         if (AppsList.SelectedItem is not AppInfo app) return;
@@ -7864,8 +7956,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (!int.TryParse(mins, out int minutes)) return;
         try
         {
-            var until = _firewall.BlockAppTemporarily(
-                app.ExecutablePath, app.Name, TimeSpan.FromMinutes(minutes));
+            DateTime until = default;
+            await OffWindow(() => until = _firewall.BlockAppTemporarily(
+                app.ExecutablePath, app.Name, TimeSpan.FromMinutes(minutes)));
             RebuildAppsList();
             ThemedMessageBox.Show($"{app.Name} is blocked until {until:t}. It will be unblocked " +
                 "automatically (or stays blocked if you close GunWall before then).",
@@ -7950,7 +8043,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         };
     }
 
-    private void BlockService_Click(object sender, RoutedEventArgs e)
+    private async void BlockService_Click(object sender, RoutedEventArgs e)
     {
         if (!RequireEngine()) return;
         if (sender is not FrameworkElement fe || fe.Tag is not string svcName) return;
@@ -7965,14 +8058,14 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                     "GunWall", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
-            _firewall.BlockApp(exe, System.IO.Path.GetFileName(exe));
+            await OffWindow(() => _firewall.BlockApp(exe, System.IO.Path.GetFileName(exe)));
             ThemedMessageBox.Show($"Blocked the host program for '{svcName}':\n{exe}",
                 "GunWall", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex) { ShowError(ex); }
     }
 
-    private void BlockServiceHost_Click(object sender, RoutedEventArgs e)
+    private async void BlockServiceHost_Click(object sender, RoutedEventArgs e)
     {
         if (!RequireEngine()) return;
         if (sender is not FrameworkElement fe || fe.Tag is not string exe) return;
@@ -7986,7 +8079,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         try
         {
-            _firewall.BlockApp(exe, System.IO.Path.GetFileName(exe));
+            await OffWindow(() => _firewall.BlockApp(exe, System.IO.Path.GetFileName(exe)));
             ThemedMessageBox.Show($"Blocked host program:\n{exe}\n\n(Note: shared host programs like " +
                 "svchost.exe carry many services — blocking affects all of them.)",
                 "GunWall", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -9497,12 +9590,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         catch (Exception ex) { ShowError(ex); }
     }
 
-    private void LockdownButton_Click(object sender, RoutedEventArgs e)
+    private async void LockdownButton_Click(object sender, RoutedEventArgs e)
     {
         if (!RequireEngine()) return;
         try
         {
-            _firewall.SetLockdown(!_firewall.LockdownEngaged);
+            bool on = !_firewall.LockdownEngaged;
+            await OffWindow(() => _firewall.SetLockdown(on));
             SyncLockdownButton();
         }
         catch (Exception ex)
@@ -9576,7 +9670,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     /// you allow. This is the same protective engine the Settings mode selects,
     /// surfaced as a one-click button.
     /// </summary>
-    private void EnableFirewall_Click(object sender, RoutedEventArgs e)
+    private async void EnableFirewall_Click(object sender, RoutedEventArgs e)
     {
         if (!RequireEngine()) return;
         bool turningOn = !_firewall.StrictMode;
@@ -9606,9 +9700,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             }
         }
 
+        EnableFirewallButton.IsEnabled = false;   // one press at a time while the service works
         try
         {
-            _firewall.SetStrictMode(turningOn);
+            await OffWindow(() => _firewall.SetStrictMode(turningOn));
             SyncFirewallToggle();
             UpdateSnoozeUi();   // switching protection ends a running pause
             RebuildAppsList();
@@ -9617,7 +9712,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             // requested.
             if (turningOn) PulseProtection();
         }
-        catch (Exception ex) { ShowError(ex); }
+        catch (Exception ex) { SyncFirewallToggle(); ShowError(ex); }
+        finally { EnableFirewallButton.IsEnabled = true; }
     }
 
     /// <summary>
@@ -9967,7 +10063,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (ApplyButton != null) ApplyButton.IsEnabled = true;
     }
 
-    private void ApplySettings_Click(object sender, RoutedEventArgs e)
+    private async void ApplySettings_Click(object sender, RoutedEventArgs e)
     {
         if (!_engineReady || !_settingsDirty) { _settingsDirty = false; return; }
 
@@ -10040,9 +10136,12 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             int.TryParse(mle.Tag?.ToString(), out int mlev)) _firewall.SetMaxLogEntries(mlev);
         if (MaxLogFileCombo?.SelectedItem is ComboBoxItem mlf &&
             int.TryParse(mlf.Tag?.ToString(), out int mlfv)) _firewall.SetMaxLogFileMB(mlfv);
+        // Only when changed (0.99.246): any new timeout counts as loosening, so with
+        // Protect settings on every Apply asked for approval, and a refusal skipped the rest.
         if (PopupTimeoutCombo?.SelectedItem is ComboBoxItem pti &&
             int.TryParse(pti.Tag?.ToString(), out int secs))
-            _firewall.SetPopupTimeoutSeconds(secs);
+            if (secs != _firewall.PopupTimeoutSeconds)
+                _firewall.SetPopupTimeoutSeconds(secs);
         if (PopupDefaultCombo?.SelectedItem is ComboBoxItem pdi)
             // Fallback is "block": if the tag is ever missing, fail closed.
             _firewall.SetPopupDefaultAllow((pdi.Tag?.ToString() ?? "block") == "allow");
@@ -10068,6 +10167,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         Topmost = _firewall.AlwaysOnTop;
 
+        // Everything above is saved. Before the wait below, so a setting changed
+        // during it lights Apply again.
+        _settingsDirty = false;
+        if (ApplyButton != null) ApplyButton.IsEnabled = false;
+
         // 3) Firewall mode (the heavy one) - confirm before a takeover.
         bool wantStrict = StrictModeRadio?.IsChecked == true;
         if (wantStrict != _firewall.StrictMode)
@@ -10087,20 +10191,18 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 }
                 else
                 {
-                    try { _firewall.SetStrictMode(true); } catch (Exception ex) { ShowError(ex); }
+                    try { await OffWindow(() => _firewall.SetStrictMode(true)); } catch (Exception ex) { ShowError(ex); }
                 }
             }
             else
             {
-                try { _firewall.SetStrictMode(false); } catch (Exception ex) { ShowError(ex); }
+                try { await OffWindow(() => _firewall.SetStrictMode(false)); } catch (Exception ex) { ShowError(ex); }
             }
             try { UpdateSnoozeUi(); } catch { }   // switching protection ends a running pause
         }
 
         SyncFirewallToggle();
         RebuildAppsList();
-        _settingsDirty = false;
-        if (ApplyButton != null) ApplyButton.IsEnabled = false;
         if (ApplyStatus != null) ApplyStatus.Text = "Settings applied.";
     }
 
@@ -10675,7 +10777,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             // matters more than the fill. Fluent already does this in dark mode
             // (TextOnAccentFillColorPrimary is #000000 there), so the two agree.
             // The design's single accent, and it is red in both themes - darker in
-            // light (#D92C11) because the dark-mode value fails on white. Red does
+            // light (#C4270F) because the dark-mode value fails on white. Red does
             // double duty as the primary action AND the blocked verdict, which is
             // the design's decision rather than an oversight: in a firewall the
             // destructive action and the blocked outcome are the same idea.

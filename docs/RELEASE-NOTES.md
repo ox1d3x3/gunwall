@@ -7,7 +7,7 @@
 
 </div>
 
-# GunWall 0.99.245.3 — public beta
+# GunWall 0.99.246 — public beta
 
 A zero-trust application firewall for Windows 11, built on the Windows Filtering
 Platform. Free, MIT-licensed, no telemetry.
@@ -16,7 +16,7 @@ Platform. Free, MIT-licensed, no telemetry.
 
 | File | Use |
 |---|---|
-| `GunWall-0.99.245.3-setup.exe` | **Recommended.** Installs, upgrades in place keeping your rules, and its uninstaller removes every GunWall filter before deleting anything |
+| `GunWall-0.99.246-setup.exe` | **Recommended.** Installs, upgrades in place keeping your rules, and its uninstaller removes every GunWall filter before deleting anything |
 | `GunWall.exe` | Portable. Create `portable.txt` beside it to keep the data next to the executable |
 
 Each release lists the SHA-256 of every file. Check yours with
@@ -30,7 +30,7 @@ this version first writes to them it saves the profile as
 saved by an earlier version is encrypted on first start; an older build started
 afterwards cannot read it and needs the key entered again.
 
-## New in 0.99.235 to 0.99.245.3
+## New in 0.99.235 to 0.99.246
 
 - A live **Traffic map**: countries shaded by the data exchanged with them, a line to
   each busy country with download and upload streaks moving along it, and a hover
@@ -53,6 +53,15 @@ afterwards cannot read it and needs the key entered again.
   says how the list is being enforced, or why it is not.
 - **Remove from list (ask again)** on the Applications page forgets a program
   completely; **Allow an app** approves programs before they ever ask.
+- Click a column header to sort any table; a second click reverses it, a third brings
+  back the usual order.
+- Allow, Block and the other decisions no longer hold the window while the service
+  applies them.
+- VirusTotal looks up the program file as it is now, also after an update has
+  replaced it.
+- Usage history is saved every five minutes, not only on exit.
+- Easier to read and to use with a screen reader: stronger small text in both themes,
+  and a name on every field, list and switch.
 - Less work in the background: the country database is not reloaded when unchanged,
   and rules for removed programs are cleaned up daily.
 

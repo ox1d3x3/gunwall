@@ -18,13 +18,13 @@ namespace GunWall;
 /// </summary>
 public sealed class ReviewAppsWindow : Window
 {
-    private readonly Action<AlertWindow.AlertInfo> _onAllow;
-    private readonly Action<AlertWindow.AlertInfo> _onBlock;
+    private readonly Func<AlertWindow.AlertInfo, Task> _onAllow;
+    private readonly Func<AlertWindow.AlertInfo, Task> _onBlock;
     private readonly List<(AlertWindow.AlertInfo Info, StackPanel Buttons, TextBlock Verdict)> _rows = new();
     private readonly TextBlock _remaining;
 
     public ReviewAppsWindow(IReadOnlyList<AlertWindow.AlertInfo> apps, bool strictMode,
-                            Action<AlertWindow.AlertInfo> onAllow, Action<AlertWindow.AlertInfo> onBlock)
+                            Func<AlertWindow.AlertInfo, Task> onAllow, Func<AlertWindow.AlertInfo, Task> onBlock)
     {
         UiZoom.Apply(this);   // popups follow the UI size (0.99.227)
         _onAllow = onAllow;
@@ -162,8 +162,8 @@ public sealed class ReviewAppsWindow : Window
 
         var entry = (info, buttons, verdict);
         _rows.Add(entry);
-        block.Click += (_, _) => Decide(entry, allow: false);
-        allow.Click += (_, _) => Decide(entry, allow: true);
+        block.Click += async (_, _) => await Decide(entry, allow: false);
+        allow.Click += async (_, _) => await Decide(entry, allow: true);
 
         return new Border
         {
@@ -174,16 +174,18 @@ public sealed class ReviewAppsWindow : Window
         };
     }
 
-    private void Decide((AlertWindow.AlertInfo Info, StackPanel Buttons, TextBlock Verdict) row, bool allow)
+    private async Task Decide((AlertWindow.AlertInfo Info, StackPanel Buttons, TextBlock Verdict) row, bool allow)
     {
-        if (row.Buttons.Visibility != Visibility.Visible) return;   // already decided
+        if (row.Buttons.Visibility != Visibility.Visible || !row.Buttons.IsEnabled) return;   // decided, or being decided
+        row.Buttons.IsEnabled = false;
         try
         {
-            if (allow) _onAllow(row.Info); else _onBlock(row.Info);
+            if (allow) await _onAllow(row.Info); else await _onBlock(row.Info);
         }
         catch (Exception ex)
         {
             Services.DiagnosticLog.Log($"Review window: {(allow ? "Allow" : "Block")} {row.Info.ProcessName} failed: {ex.GetType().Name}: {ex.Message}");
+            row.Buttons.IsEnabled = true;
             return;
         }
         row.Buttons.Visibility = Visibility.Collapsed;
@@ -193,9 +195,9 @@ public sealed class ReviewAppsWindow : Window
         UpdateRemaining();
     }
 
-    private void DecideAll(bool allow)
+    private async void DecideAll(bool allow)
     {
-        foreach (var row in _rows.ToList()) Decide(row, allow);
+        foreach (var row in _rows.ToList()) await Decide(row, allow);
     }
 
     private void UpdateRemaining()

@@ -125,7 +125,6 @@ public interface IEngine
     [EngineAccess(Access.Read)] int GeoIpRangeCountV6 { get; }
     [EngineAccess(Access.Read)] AppAccessPolicy? GetAccessPolicy(string exePath);
     [EngineAccess(Access.Read)] string GetDeviceNote(string? mac);
-    [EngineAccess(Access.ReadProfile)] string GetHash(string exePath);
     [EngineAccess(Access.ReadProfile)] string GetNote(string exePath);
     [EngineAccess(Access.Local)] AppAccessPolicy GetOrCreateAccessPolicy(string exePath);
     [EngineAccess(Access.ReadProfile)] IReadOnlyList<FirewallRule> GetRules();

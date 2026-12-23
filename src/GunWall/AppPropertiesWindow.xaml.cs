@@ -8,8 +8,8 @@ using GunWall.Services;
 namespace GunWall;
 
 /// <summary>Read-out of one application's identity, trust and policy, with the
-/// common per-app actions. Returns DialogResult = true if a rule changed, so the
-/// caller can refresh.</summary>
+/// common per-app actions. Allow and Block are carried out by the caller, from
+/// <see cref="BlockIt"/>.</summary>
 public partial class AppPropertiesWindow : Window
 {
     private readonly AppInfo _app;
@@ -26,27 +26,26 @@ public partial class AppPropertiesWindow : Window
         IconImage.Source = app.Icon as System.Windows.Media.ImageSource;
         NameText.Text = app.Name;
         PathText.Text = string.IsNullOrEmpty(app.ExecutablePath) ? "\u2014" : app.ExecutablePath;
-        HashText.Text = string.IsNullOrWhiteSpace(app.Hash) ? "\u2014" : app.Hash;
         ConnText.Text = app.ActiveConnections.ToString();
         StatusText.Text = app.Status.ToString();
         PublisherText.Text = string.IsNullOrWhiteSpace(app.Publisher) ? "\u2014" : app.Publisher;
         NoteBox.Text = firewall.GetNote(app.ExecutablePath);
         BypassBlocklistsCheck.IsChecked = firewall.BypassesBlocklists(app.ExecutablePath);
 
-        // Off the UI thread (0.99.244): an uncached check can take seconds.
-        var known = SignatureService.IfKnown(app.ExecutablePath);
-        if (known != null) ShowSignature(known);
-        else
+        // Off the UI thread (0.99.244): an uncached check can take seconds. What is
+        // known already is shown meanwhile; the file itself is always asked (0.99.246).
+        string path = app.ExecutablePath;
+        if (SignatureService.IfKnown(path) is { } known) ShowSignature(known);
+        else { SignatureText.Text = "Checking\u2026"; DetailText.Text = "\u2014"; }
+        HashText.Text = HashService.IfKnown(path) is { Length: > 0 } hash ? hash : "Checking\u2026";
+        _ = System.Threading.Tasks.Task.Run(() => SignatureService.Verify(path)).ContinueWith(t =>
         {
-            SignatureText.Text = "Checking\u2026";
-            DetailText.Text = "\u2014";
-            string path = app.ExecutablePath;
-            _ = System.Threading.Tasks.Task.Run(() => SignatureService.Verify(path)).ContinueWith(t =>
-            {
-                if (t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)
-                    Dispatcher.BeginInvoke(new Action(() => ShowSignature(t.Result)));
-            }, System.Threading.Tasks.TaskScheduler.Default);
-        }
+            if (t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)
+                Dispatcher.BeginInvoke(new Action(() => ShowSignature(t.Result)));
+        }, System.Threading.Tasks.TaskScheduler.Default);
+        _ = System.Threading.Tasks.Task.Run(() => HashService.Compute(path)).ContinueWith(t =>
+            Dispatcher.BeginInvoke(new Action(() => HashText.Text = t.Result.Length > 0 ? t.Result : "\u2014")),
+            System.Threading.Tasks.TaskScheduler.Default);
 
         // Microsoft Store / UWP identity
         if (_app.IsStoreApp)
@@ -91,10 +90,15 @@ public partial class AppPropertiesWindow : Window
         try { _firewall.SetNote(_app.ExecutablePath, NoteBox.Text); } catch { }
     }
 
+    /// <summary>Allow (false) or Block (true) was pressed, null when neither. The main
+    /// window makes the change, as for every other decision: off its own thread, with
+    /// Undo, and a failure is shown (0.99.246).</summary>
+    public bool? BlockIt { get; private set; }
+
     private void Allow_Click(object sender, RoutedEventArgs e)
     {
         SaveNote();
-        try { _firewall.AllowApp(_app.ExecutablePath, _app.Name); } catch { }
+        BlockIt = false;
         DialogResult = true;
         Close();
     }
@@ -102,7 +106,7 @@ public partial class AppPropertiesWindow : Window
     private void Block_Click(object sender, RoutedEventArgs e)
     {
         SaveNote();
-        try { _firewall.BlockApp(_app.ExecutablePath, _app.Name); } catch { }
+        BlockIt = true;
         DialogResult = true;
         Close();
     }

@@ -34,6 +34,23 @@ public sealed class ProcessService
     private static extern bool QueryFullProcessImageNameW(
         IntPtr hProcess, uint flags, StringBuilder buffer, ref uint size);
 
+    // EnumProcesses (psapi.h), under the name Kernel32 exports it by since Windows 7.
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool K32EnumProcesses([Out] uint[] processIds, uint cb, out uint bytesReturned);
+
+    /// <summary>The ids of all processes. Nothing says the buffer was too small, so a
+    /// full one is tried again at twice the size, as the documentation advises.</summary>
+    private static int[] LiveProcessIds()
+    {
+        for (var ids = new uint[1024]; ; ids = new uint[ids.Length * 2])
+        {
+            uint size = (uint)ids.Length * sizeof(uint);
+            if (!K32EnumProcesses(ids, size, out uint bytes)) throw new System.ComponentModel.Win32Exception();
+            if (bytes < size) return Array.ConvertAll(ids[..(int)(bytes / sizeof(uint))], id => (int)id);
+        }
+    }
+
     private readonly Dictionary<int, (string Name, string Path)> _cache = new();
     private readonly object _gate = new();
 
@@ -62,20 +79,17 @@ public sealed class ProcessService
         {
             // Perf: both loops land here up to ~5x/sec, but a process table can't
             // meaningfully change in a quarter second. Reuse the last enumeration
-            // within 250ms — cuts Process.GetProcesses() (a handle + allocation
-            // per process, every call) by more than half under normal load.
+            // within 250ms.
             // Callers still get their own copy, so nothing shared can be mutated.
             if ((DateTime.UtcNow - _lastEnumUtc).TotalMilliseconds < 250)
                 return new Dictionary<int, (string, string)>(_cache);
 
-            var live = new HashSet<int>();
-            foreach (var p in Process.GetProcesses())
-            {
-                live.Add(p.Id);
-                if (!_cache.ContainsKey(p.Id))
-                    _cache[p.Id] = (SafeProcessName(p), ResolvePath(p.Id));
-                p.Dispose();
-            }
+            // Ids only (0.99.246), and details for the few that are new:
+            // Process.GetProcesses() made an object per process, 591 KB on every poll.
+            var live = new HashSet<int>(LiveProcessIds());
+            foreach (int pid in live)
+                if (!_cache.ContainsKey(pid))
+                    _cache[pid] = (SafeProcessName(pid), ResolvePath(pid));
 
             var dead = _cache.Keys.Where(pid => !live.Contains(pid)).ToList();
             foreach (var pid in dead) _cache.Remove(pid);
@@ -162,9 +176,9 @@ public sealed class ProcessService
             .ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-    private static string SafeProcessName(Process p)
+    private static string SafeProcessName(int pid)
     {
-        try { return p.ProcessName; }
-        catch { return $"PID {p.Id}"; }
+        try { using var p = Process.GetProcessById(pid); return p.ProcessName; }
+        catch { return $"PID {pid}"; }
     }
 }

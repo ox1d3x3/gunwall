@@ -39,6 +39,10 @@ public sealed class NetworkScanner
         /// it will be lost the next time it randomises. Derived rather than stored
         /// separately, so it cannot disagree with the NOTE column beside it.</summary>
         public bool MacIsRandom => IsRandomisedMac(Mac);
+
+        /// <summary>The address as a number, so a sorted list puts .2 before .10.</summary>
+        public uint IpOrder => IPAddress.TryParse(Ip, out var a) && a.AddressFamily == AddressFamily.InterNetwork
+            ? System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(a.GetAddressBytes()) : uint.MaxValue;
     }
 
     /// <summary>Supplies the note for a device. Set by the host, like Oui.</summary>
