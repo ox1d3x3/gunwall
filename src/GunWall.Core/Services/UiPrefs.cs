@@ -172,6 +172,15 @@ public static class UiScale
     public const double BaseFactor = 0.8;
     public const int DefaultPercent = 100;
 
+    /// <summary>Dialogs beside the main window: a little larger than it, or their small
+    /// text falls under 11 units (0.99.251).</summary>
+    public const double Dialog = 0.9 / BaseFactor;
+
+    /// <summary>The connection popup and the notices: full size, as Windows' own
+    /// notifications, because they are read alone in the corner of the screen. At the main
+    /// window's 80% their text was 12 pixels high on a 4K monitor (0.99.251).</summary>
+    public const double Corner = 1 / BaseFactor;
+
     /// <summary>The transform factor for a UI size in percent.</summary>
     public static double Factor(int percent) => percent / 100.0 * BaseFactor;
 }

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
   <!-- Always four numbers: with fewer, Windows refuses to start the program (error 14001). -->
-  <assemblyIdentity version="0.99.250.0" name="GunWall.app"/>
+  <assemblyIdentity version="0.99.252.0" name="GunWall.app"/>
 
   <!-- asInvoker since 0.99.229 (stage 4c): the installed window uses the background
        service, which runs the firewall, and opens as the signed-in user - no UAC to
@@ -23,5 +23,14 @@
       <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
     </application>
   </compatibility>
+
+  <!-- Drawn anew for the monitor each window is on. Without this Windows stretches the
+       picture made for the main monitor, and it is blurred on every other scale. -->
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2, PerMonitor</dpiAwareness>
+    </windowsSettings>
+  </application>
 
 </assembly>

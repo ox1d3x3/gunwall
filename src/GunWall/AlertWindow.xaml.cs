@@ -65,7 +65,7 @@ public partial class AlertWindow : Window
             QueueText.Visibility = Visibility.Visible;
         }
 
-        UiZoom.Apply(this);   // popups follow the UI size (0.99.227)
+        UiZoom.Apply(this, UiScale.Corner);   // popups follow the UI size (0.99.227)
         _info = info = info with { ProcessName = GunWall.Services.ShownName.Safe(info.ProcessName) };
         _onBlock = onBlock;
         _onAllow = onAllow;
@@ -111,7 +111,8 @@ public partial class AlertWindow : Window
         }
 
         Loaded += OnLoaded;
-        PositionBottomRight();   // provisional, before layout knows the height
+        SourceInitialized += (_, _) => PositionBottomRight();   // provisional, before layout knows the height
+        DpiChanged += (_, _) => PositionBottomRight();
 
         // Once the window has actually been laid out its height is real, so
         // place it properly; and re-place it on every size change, because
@@ -327,14 +328,7 @@ public partial class AlertWindow : Window
     private void PlayEntrance()
     {
         if (!SystemParameters.ClientAreaAnimation) return;
-        try
-        {
-            var ease = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
-            RootGrid.BeginAnimation(OpacityProperty,
-                new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(170)) { EasingFunction = ease });
-            RootShift.BeginAnimation(TranslateTransform.YProperty,
-                new System.Windows.Media.Animation.DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(210)) { EasingFunction = ease });
-        }
+        try { CornerCard.Enter(RootGrid); }
         catch { /* an animation is never a reason to fail a prompt */ }
     }
 
@@ -381,6 +375,8 @@ public partial class AlertWindow : Window
 
         if (!showing)
         {
+            if (SystemParameters.ClientAreaAnimation)
+                CornerCard.Reveal(DetailsPanel);
             StopCountdown();
             SetHint(FailClosedHint);
         }
@@ -407,10 +403,10 @@ public partial class AlertWindow : Window
 
     private bool _exitPlayed;
 
-    /// <summary>Fades out and sinks 8 px as it closes (0.99.240), the reverse of
+    /// <summary>Fades out as it closes (0.99.240), the reverse of
     /// PlayEntrance, so a popup no longer vanishes in one frame. The answer is already
     /// given when this runs - Allow and Block act first and close after - so the
-    /// 140 ms never delays a rule. Skipped when Windows' animation effects are off,
+    /// 90 ms never delays a rule. Skipped when Windows' animation effects are off,
     /// when the window is not on screen, and while the application is shutting down.</summary>
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
@@ -423,12 +419,7 @@ public partial class AlertWindow : Window
         {
             e.Cancel = true;
             IsHitTestVisible = false;   // no second click while it fades
-            var ease = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseIn };
-            var fade = new System.Windows.Media.Animation.DoubleAnimation(RootGrid.Opacity, 0, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease };
-            fade.Completed += (_, _) => { try { Close(); } catch { } };
-            RootShift.BeginAnimation(TranslateTransform.YProperty,
-                new System.Windows.Media.Animation.DoubleAnimation(0, 8, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
-            RootGrid.BeginAnimation(OpacityProperty, fade);
+            CornerCard.Exit(RootGrid, () => { try { Close(); } catch { } });
         }
         catch
         {
@@ -478,7 +469,7 @@ public partial class AlertWindow : Window
     // and the buttons, and that column's width is not a choice - it is whatever
     // the other two leave behind:
     //
-    //     368  row width (430 window - 14 margin - 1 border - 16 padding, twice)
+    //     368  row width (434 window - 16 margin - 1 border - 16 padding, twice)
     //   -  30  chevron (PromptChevron Width)
     //   - 192  Block 92 + gap 8 + Allow 92 (PromptSecondary MinWidth)
     //   -  20  the hint's own 10px margins
@@ -573,64 +564,19 @@ public partial class AlertWindow : Window
         if (e.ButtonState == MouseButtonState.Pressed) DragMove();
     }
 
-    // The card is inset from the window by its shadow margin, so the window has
-    // to overhang the corner by that much for the card to sit the right distance
-    // from the screen edge.
-    private const double ShadowMargin = 12;
-    private const double EdgeGap = 12;
+    private readonly IntPtr _monitor = CornerCard.MonitorUnderPointer();
 
     /// <summary>
-    /// Parks the prompt in the corner of the work area, above the taskbar.
-    ///
-    /// This used to subtract a hardcoded 380 pixels for the height, which was a
-    /// guess made when the window was that tall; the prompt is now around half
-    /// that, so it floated well above where it belonged. Height is measured
-    /// rather than assumed, which means positioning has to happen once the
-    /// window has actually been laid out - and again whenever it changes size,
-    /// since opening Details makes it taller and it should grow upward from the
-    /// corner rather than walking down off the screen.
+    /// Parks the prompt in the corner of the screen the pointer was on when it opened,
+    /// above the taskbar. Done again whenever its size changes: opening Details makes it
+    /// taller, and it should grow upward from the corner rather than walk down off the
+    /// screen. A notice above it moves along.
     /// </summary>
     private void PositionBottomRight()
     {
-        var area = WorkAreaForCursor();
-
-        double h = ActualHeight > 0 ? ActualHeight : (Height > 0 ? Height : 220);
-        double w = ActualWidth > 0 ? ActualWidth : Width;
-
-        // The card's shadow margin is scaled with the content (UiZoom, 0.99.227).
-        double shadow = ShadowMargin * UiZoom.Factor;
-        Left = area.Right - w + shadow - EdgeGap;
-        Top = area.Bottom - h + shadow - EdgeGap;
-
-        // Never let it leave the work area, however small the screen.
-        if (Left < area.Left) Left = area.Left;
-        if (Top < area.Top) Top = area.Top;
-    }
-
-    /// <summary>
-    /// The work area of the display the pointer is on, so on a multi-monitor
-    /// desk the prompt appears where the person is looking rather than always
-    /// on the primary screen. Falls back to the primary work area.
-    /// </summary>
-    private static Rect WorkAreaForCursor()
-    {
-        try
-        {
-            var p = System.Windows.Forms.Cursor.Position;
-            var screen = System.Windows.Forms.Screen.FromPoint(p);
-            var wa = screen.WorkingArea;
-
-            // Screen coordinates are physical pixels; WPF positions in device
-            // independent units, so scale by the current DPI.
-            var src = PresentationSource.FromVisual(Application.Current?.MainWindow ?? (Visual)new Window());
-            double sx = src?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
-            double sy = src?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
-            if (sx <= 0) sx = 1.0;
-            if (sy <= 0) sy = 1.0;
-
-            return new Rect(wa.Left / sx, wa.Top / sy, wa.Width / sx, wa.Height / sy);
-        }
-        catch { return SystemParameters.WorkArea; }
+        try { CornerCard.Place(this, _monitor); }
+        catch (Exception ex) { GunWall.Services.DiagnosticLog.LogException("Popup/place", ex); }
+        ToastWindow.Reposition();
     }
 
     [DllImport("dwmapi.dll")]

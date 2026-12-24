@@ -55,7 +55,7 @@ public sealed class NoteWindow : Window
             Text = "For example: My homelab, Door CCTV, Kitchen speaker. "
                  + "Clear the box to remove the name.",
             TextWrapping = TextWrapping.Wrap,
-            FontSize = 11,
+            FontSize = 11.5,
             Foreground = Res("TextSecondary", Brushes.Gray),
             Margin = new Thickness(0, 8, 0, 16),
         });

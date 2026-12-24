@@ -25,7 +25,7 @@ public static class UiZoom
 
     public static void Set(int percent) => Factor = UiScale.Factor(percent);
 
-    private static readonly ConditionalWeakTable<Window, object> Done = new();
+    private static readonly ConditionalWeakTable<Window, object> Scaled = new();
 
     /// <summary>
     /// Right-click menus, their submenus and hover tips follow the UI size too
@@ -60,7 +60,9 @@ public static class UiZoom
     /// <summary>The current factor on one element; nothing changed when it has it.</summary>
     private static void ScaleElement(FrameworkElement fe)
     {
-        double f = Factor;
+        // A menu or tip of a popup is as large as the popup, not as the main window.
+        var target = fe switch { ContextMenu m => m.PlacementTarget, ToolTip t => t.PlacementTarget, _ => null };
+        double f = target != null && Window.GetWindow(target) is { } w ? FactorOf(w) : Factor;
         var cur = fe.LayoutTransform as ScaleTransform;
         if (Math.Abs(f - 1.0) < 0.001)
         {
@@ -72,16 +74,21 @@ public static class UiZoom
 
     /// <summary>Scales <paramref name="w"/> to the UI size when its window is created
     /// (content is set by then, also for windows built in code).</summary>
-    public static void Apply(Window w)
+    /// <param name="over">How much larger than the main window: <see cref="UiScale.Dialog"/>
+    /// or <see cref="UiScale.Corner"/>.</param>
+    public static void Apply(Window w, double over = UiScale.Dialog)
     {
-        w.SourceInitialized += (_, _) => ScaleNow(w);
+        w.SourceInitialized += (_, _) => ScaleNow(w, over);
     }
 
-    private static void ScaleNow(Window w)
+    /// <summary>The factor a window was scaled with; the main window's for any other.</summary>
+    public static double FactorOf(Window w) => Scaled.TryGetValue(w, out var f) ? (double)f : Factor;
+
+    private static void ScaleNow(Window w, double over)
     {
-        if (Done.TryGetValue(w, out _)) return;
-        Done.Add(w, new object());
-        double f = Factor;
+        if (Scaled.TryGetValue(w, out _)) return;
+        double f = Factor * over;
+        Scaled.Add(w, f);
         if (Math.Abs(f - 1.0) < 0.001 || w.Content is not FrameworkElement content) return;
         try
         {
@@ -93,7 +100,7 @@ public static class UiZoom
             if (w.MinWidth > 0) w.MinWidth = Math.Round(w.MinWidth * f);
             if (w.MinHeight > 0) w.MinHeight = Math.Round(w.MinHeight * f);
             if (!double.IsPositiveInfinity(w.MaxWidth)) w.MaxWidth = Math.Round(w.MaxWidth * f);
-            if (!double.IsPositiveInfinity(w.MaxHeight)) w.MaxHeight = Math.Round(w.MaxHeight * f);
+            if (!double.IsPositiveInfinity(w.MaxHeight)) w.MaxHeight = Math.Min(Math.Round(w.MaxHeight * f), SystemParameters.WorkArea.Height * 0.95);
         }
         catch (Exception ex) { DiagnosticLog.LogException("UiZoom.Apply", ex); }
     }

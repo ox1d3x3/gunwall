@@ -218,7 +218,8 @@ Firewall rules**. Both apply; either can block.
 ## 5. The connection prompt
 
 When a program with no rule tries to connect, GunWall shows a small window in the
-corner.
+corner of the monitor in use. Its size follows Windows' display scale and GunWall's own
+**UI size**.
 
 **What it tells you**
 

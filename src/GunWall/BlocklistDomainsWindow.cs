@@ -101,7 +101,7 @@ public sealed class BlocklistDomainsWindow : Window
 
         _summary = new TextBlock
         {
-            FontSize = 11,
+            FontSize = 11.5,
             Foreground = Res("TextSecondary", Brushes.Gray),
             Margin = new Thickness(2, 0, 0, 8),
         };

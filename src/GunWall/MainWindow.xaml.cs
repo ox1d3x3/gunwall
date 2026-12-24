@@ -522,7 +522,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             StartUpdateCheckLoop();
             _ = OfferFirstRunDownloadsAsync();
 
-            AboutText.Text = $"GunWall v0.99.250 - free, open-source, no telemetry. " +
+            AboutText.Text = $"GunWall v0.99.252 - free, open-source, no telemetry. " +
                              $"Your profile is saved at: {_firewall.ProfileFolder}";
 
             // Try event-driven detection (kernel net events). If it starts, it
@@ -5584,7 +5584,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 TextWrapping = TextWrapping.NoWrap,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                FontFamily = new FontFamily("Consolas"),
+                FontFamily = (FontFamily)FindResource("MonoFont"),
                 FontSize = 12,
                 BorderThickness = new Thickness(0),
                 Padding = new Thickness(12)

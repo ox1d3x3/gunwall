@@ -1,0 +1,113 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+
+namespace GunWall;
+
+/// <summary>
+/// Where the connection popup and GunWall's notices sit, and how they come and go
+/// (0.99.251).
+///
+/// Placed in the screen's own pixels: WPF's Left and Top are in units of whichever
+/// monitor the window is on at the moment, so with two monitors at different scales a
+/// position worked out for one lands elsewhere on the other.
+/// </summary>
+internal static class CornerCard
+{
+    /// <summary>Room around the card for its shadow, inside the window.</summary>
+    public const double Shadow = 16;
+    private const double EdgeGap = 12;
+
+    /// <summary>The monitor the pointer is on. Asked once, as a card opens: it stays
+    /// there while its text changes, wherever the pointer goes.</summary>
+    public static IntPtr MonitorUnderPointer() =>
+        GetCursorPos(out var p) ? MonitorFromPoint(p, NearestMonitor) : MonitorFromPoint(default, PrimaryMonitor);
+
+    /// <summary>The bottom right corner of <paramref name="monitor"/>, above the taskbar -
+    /// and above <paramref name="below"/> when that card is in the way.</summary>
+    public static void Place(Window w, IntPtr monitor, Window? below = null)
+    {
+        IntPtr h = new WindowInteropHelper(w).Handle;
+        if (h == IntPtr.Zero) return;
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfo(monitor, ref info))   // unplugged since
+        {
+            monitor = MonitorFromPoint(default, PrimaryMonitor);
+            if (!GetMonitorInfo(monitor, ref info)) return;
+        }
+        double scale = GetDpiForMonitor(monitor, 0, out uint dpi, out _) == 0 && dpi > 0 ? dpi / 96.0 : 1;
+        double width = (w.ActualWidth > 0 ? w.ActualWidth : w.Width) * scale;
+        double height = (w.ActualHeight > 0 ? w.ActualHeight : 200) * scale;
+        double gap = EdgeGap * scale, shadow = Shadow * UiZoom.FactorOf(w) * scale;
+
+        double left = info.Work.Right - gap - width + shadow;
+        double top = info.Work.Bottom - gap - height + shadow;
+        if (below != null && GetWindowRect(new WindowInteropHelper(below).Handle, out var other)
+            && other.Left < left + width && other.Right > left && other.Top < top + height && other.Bottom > top)
+            top = other.Top + Shadow * UiZoom.FactorOf(below) * scale - gap - height + shadow;
+
+        SetWindowPos(h, IntPtr.Zero, (int)Math.Round(Math.Max(info.Work.Left, left)), (int)Math.Round(Math.Max(info.Work.Top, top)),
+                     0, 0, NoSize | NoZOrder | NoActivate);
+    }
+
+    // The design's own timings (overlay in, overlay out, section change). Nothing in
+    // GunWall's chrome moves for longer than 200 ms, bounces, or leaves by moving.
+    private static readonly KeySpline Settle = new(0.2, 0, 0, 1), Leave = new(0.4, 0, 1, 1);
+
+    /// <summary>Fades in and grows the last two percent.</summary>
+    public static void Enter(FrameworkElement card)
+    {
+        if (!card.IsHitTestVisible) return;   // closed before it was on screen: already leaving
+        var scale = new ScaleTransform(1, 1);
+        card.RenderTransformOrigin = new Point(0.5, 0.5);
+        card.RenderTransform = scale;
+        card.BeginAnimation(UIElement.OpacityProperty, Curve(0, 1, 180, Settle));
+        var grow = Curve(0.98, 1, 180, Settle);
+        // At rest nothing is transformed: moving text is drawn softer than still text.
+        grow.Completed += (_, _) => card.RenderTransform = Transform.Identity;
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, Curve(0.98, 1, 180, Settle));
+    }
+
+    /// <summary>Fades out from wherever it is, and takes no more clicks.</summary>
+    public static void Exit(FrameworkElement card, Action done)
+    {
+        card.IsHitTestVisible = false;
+        var fade = Curve(null, 0, 90, Leave);
+        fade.Completed += (_, _) => done();
+        card.BeginAnimation(UIElement.OpacityProperty, fade);
+    }
+
+    /// <summary>A section opening inside a card.</summary>
+    public static void Reveal(FrameworkElement section)
+    {
+        var shift = new TranslateTransform();
+        section.RenderTransform = shift;
+        section.BeginAnimation(UIElement.OpacityProperty, Curve(0, 1, 140, Settle));
+        shift.BeginAnimation(TranslateTransform.YProperty, Curve(4, 0, 140, Settle));
+    }
+
+    private static DoubleAnimationUsingKeyFrames Curve(double? from, double to, int ms, KeySpline spline)
+    {
+        var a = new DoubleAnimationUsingKeyFrames();
+        if (from is { } f) a.KeyFrames.Add(new DiscreteDoubleKeyFrame(f, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        a.KeyFrames.Add(new SplineDoubleKeyFrame(to, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms)), spline));
+        return a;
+    }
+
+    private const int PrimaryMonitor = 1, NearestMonitor = 2;
+    private const uint NoSize = 0x0001, NoZOrder = 0x0004, NoActivate = 0x0010;
+
+    [StructLayout(LayoutKind.Sequential)] private struct NativePoint { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] private struct MonitorInfo { public int Size; public NativeRect Monitor, Work; public uint Flags; }
+
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out NativePoint p);
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(NativePoint p, int flags);
+    [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW")] private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+    [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out NativeRect r);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+}

@@ -4,7 +4,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 
 namespace GunWall;
 
@@ -18,7 +17,7 @@ namespace GunWall;
 /// app's theme and font, the UI size, a short fade and rise.
 ///
 /// It never takes the keyboard: a notice that steals focus types the next key into
-/// itself. One at a time; a new one replaces the old. Clicking it opens GunWall.
+/// itself. One at a time; the old one fades as a new one comes in. Clicking it opens GunWall.
 /// </summary>
 public sealed class ToastWindow : Window
 {
@@ -26,11 +25,9 @@ public sealed class ToastWindow : Window
 
     private readonly System.Windows.Threading.DispatcherTimer _life;
     private readonly Action? _onClick;
-    private readonly TranslateTransform _shift = new();
+    private readonly IntPtr _monitor = CornerCard.MonitorUnderPointer();
     private readonly Grid _root;
     private bool _closing;
-
-    private const double ShadowMargin = 12, EdgeGap = 12, Rise = 14;
 
     /// <summary>Shows a notice for <paramref name="milliseconds"/>. <paramref name="kind"/>
     /// is "info" or "warn". <paramref name="actionText"/> adds a button - "Undo"
@@ -41,7 +38,7 @@ public sealed class ToastWindow : Window
     {
         try
         {
-            _current?.CloseNow();
+            _current?.Dismiss();
             var t = new ToastWindow(title, text, kind, milliseconds, onClick, actionText, onAction);
             _current = t;
             t.Show();
@@ -70,23 +67,23 @@ public sealed class ToastWindow : Window
         Topmost = true;
         Focusable = false;
         WindowStartupLocation = WindowStartupLocation.Manual;
-        Width = 360;
+        Width = 432;
         SizeToContent = SizeToContent.Height;
         if (TryFindResource("UiFont") is FontFamily font) FontFamily = font;
 
         bool warn = kind == "warn";
-        _root = new Grid { Margin = new Thickness(ShadowMargin + 2), RenderTransform = _shift };
+        _root = new Grid { Margin = new Thickness(CornerCard.Shadow) };
         // The shadow on its own empty layer, as in the prompt: it renders once.
         _root.Children.Add(new Border
         {
-            CornerRadius = new CornerRadius(12),
+            CornerRadius = new CornerRadius(14),
             Background = Res("BgElevated", Brushes.White),
             IsHitTestVisible = false,
             Effect = new System.Windows.Media.Effects.DropShadowEffect
-            { BlurRadius = 30, ShadowDepth = 6, Direction = 270, Opacity = 0.40, Color = Colors.Black },
+            { BlurRadius = 22, ShadowDepth = 4, Direction = 270, Opacity = 0.38, Color = Colors.Black },
         });
 
-        var row = new Grid { Margin = new Thickness(14, 13, 12, 13) };
+        var row = new Grid { Margin = new Thickness(16, 15, 10, 16) };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -94,67 +91,69 @@ public sealed class ToastWindow : Window
 
         var tile = new Border
         {
-            Width = 34, Height = 34, CornerRadius = new CornerRadius(9),
+            Width = 40, Height = 40, CornerRadius = new CornerRadius(10),
             Background = Res(warn ? "WarnFill" : "AccentSoft", Brushes.Transparent),
             VerticalAlignment = VerticalAlignment.Top,
             Child = new System.Windows.Shapes.Path
             {
-                Width = 17, Height = 17, Stretch = Stretch.Uniform,
+                Width = 20, Height = 20, Stretch = Stretch.Uniform,
                 Stroke = Res(warn ? "WarnText" : "BlockText", Brushes.OrangeRed),
-                StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round,
+                StrokeThickness = 1.8, StrokeLineJoin = PenLineJoin.Round,
                 StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
                 Data = TryFindResource(warn ? "IconAlerts" : "IconSecurity") as Geometry,
             },
         };
         row.Children.Add(tile);
 
-        var words = new StackPanel { Margin = new Thickness(12, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+        var words = new StackPanel { Margin = new Thickness(14, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
         words.Children.Add(new TextBlock
         {
-            Text = title, FontSize = 13, FontWeight = FontWeights.SemiBold,
-            Foreground = Res("TextPrimary", Brushes.Black), TextTrimming = TextTrimming.CharacterEllipsis,
+            Text = title, FontSize = 14, FontWeight = FontWeights.SemiBold, LineHeight = 20,
+            Foreground = Res("TextPrimary", Brushes.Black), TextWrapping = TextWrapping.Wrap,
+            MaxHeight = 40, TextTrimming = TextTrimming.CharacterEllipsis,
         });
         if (!string.IsNullOrWhiteSpace(text))
             words.Children.Add(new TextBlock
             {
-                Text = text, FontSize = 12, Margin = new Thickness(0, 3, 0, 0),
-                TextWrapping = TextWrapping.Wrap, MaxHeight = 70, TextTrimming = TextTrimming.CharacterEllipsis,
+                Text = text, FontSize = 12.5, LineHeight = 18, Margin = new Thickness(0, 3, 0, 0),
+                TextWrapping = TextWrapping.Wrap, MaxHeight = 72, TextTrimming = TextTrimming.CharacterEllipsis,
                 Foreground = Res("TextSecondary", Brushes.Gray),
             });
         Grid.SetColumn(words, 1);
         row.Children.Add(words);
 
-        var close = new TextBlock
+        var close = new Border
         {
-            Text = "✕", FontSize = 11, Padding = new Thickness(6, 2, 6, 4),
-            Foreground = Res("TextTertiary", Brushes.Gray), Background = Brushes.Transparent,
-            VerticalAlignment = VerticalAlignment.Top, Cursor = Cursors.Hand, ToolTip = "Dismiss",
+            Width = 34, Height = 34, CornerRadius = new CornerRadius(7), Margin = new Thickness(0, -9, -3, -9),
+            Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Top, Cursor = Cursors.Hand, ToolTip = "Dismiss",
+            Child = new System.Windows.Shapes.Path
+            {
+                Width = 10, Height = 10, Stretch = Stretch.Uniform, StrokeThickness = 1.7,
+                Stroke = Res("TextTertiary", Brushes.Gray),
+                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                Data = TryFindResource("IconClose") as Geometry,
+            },
         };
+        close.MouseEnter += (_, _) => close.Background = Res("SurfaceHover", Brushes.Transparent);
+        close.MouseLeave += (_, _) => close.Background = Brushes.Transparent;
         close.MouseLeftButtonUp += (_, e) => { e.Handled = true; Dismiss(); };
         Grid.SetColumn(close, 3);
         row.Children.Add(close);
 
-        // The action (0.99.241): "Undo" after a decision. A pill in the brand tint, so
-        // it reads as the one thing to press; the card's own click still opens GunWall.
+        // The action (0.99.241): "Undo" after a decision, as the prompt's own buttons;
+        // the card's own click still opens GunWall.
         if (!string.IsNullOrWhiteSpace(actionText) && onAction != null)
         {
-            var label = new TextBlock
+            var action = new Button
             {
-                Text = actionText, FontSize = 12, FontWeight = FontWeights.SemiBold,
-                Foreground = Res("BlockText", Brushes.OrangeRed),
-            };
-            var action = new Border
-            {
-                Child = label, CornerRadius = new CornerRadius(7), Padding = new Thickness(10, 4, 10, 5),
+                Content = new TextBlock { Text = actionText, Style = null },   // the button's own colour and size
+                Height = 34, MinWidth = 72, Focusable = false,
                 Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center,
-                Background = Res("AccentSoft", Brushes.Transparent), Cursor = Cursors.Hand,
-                ToolTip = actionText,
             };
-            action.MouseEnter += (_, _) => label.TextDecorations = TextDecorations.Underline;
-            action.MouseLeave += (_, _) => label.TextDecorations = null;
-            action.MouseLeftButtonUp += (_, e) =>
+            if (TryFindResource("PromptSecondary") is Style look) action.Style = look;
+            action.Click += (_, _) =>
             {
-                e.Handled = true;
+                if (_closing) return;
                 Dismiss();
                 try { onAction(); } catch (Exception ex) { Services.DiagnosticLog.LogException("Toast/action", ex); }
             };
@@ -164,7 +163,7 @@ public sealed class ToastWindow : Window
 
         var card = new Border
         {
-            CornerRadius = new CornerRadius(12),
+            CornerRadius = new CornerRadius(14),
             Background = Res("BgElevated", Brushes.White),
             BorderBrush = Res("BorderBrush", Brushes.LightGray),
             BorderThickness = new Thickness(1),
@@ -178,7 +177,7 @@ public sealed class ToastWindow : Window
         };
         _root.Children.Add(card);
         Content = _root;
-        UiZoom.Apply(this);   // follows the UI size, like every popup
+        UiZoom.Apply(this, Services.UiScale.Corner);   // follows the UI size, like every popup
 
         _life = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Math.Max(1500, milliseconds)) };
         _life.Tick += (_, _) => Dismiss();
@@ -186,43 +185,24 @@ public sealed class ToastWindow : Window
         MouseEnter += (_, _) => _life.Stop();
         MouseLeave += (_, _) => { if (!_closing) _life.Start(); };
 
-        SourceInitialized += (_, _) => MakeNonActivating();
+        SourceInitialized += (_, _) => { MakeNonActivating(); Place(); };
         ContentRendered += (_, _) => Place();
         SizeChanged += (_, _) => Place();
-        Loaded += (_, _) => { Place(); Enter(); _life.Start(); };
+        DpiChanged += (_, _) => Place();
+        Loaded += (_, _) => { Place(); if (Animate) CornerCard.Enter(_root); _life.Start(); };
         Closed += (_, _) => { _life.Stop(); if (_current == this) _current = null; };
     }
 
-    /// <summary>The corner of the screen the pointer is on, above the taskbar - and
-    /// above a connection prompt if one is open there, never over it.</summary>
+    /// <summary>The corner of the screen the pointer was on when it opened, above the
+    /// taskbar - and above a connection prompt if one is open there, never over it. One that is
+    /// fading out after its answer is no longer in the way.</summary>
     private void Place()
     {
-        var area = SystemParameters.WorkArea;
-        double w = ActualWidth > 0 ? ActualWidth : Width;
-        double h = ActualHeight > 0 ? ActualHeight : 90;
-        double left = area.Right - w + ShadowMargin - EdgeGap;
-        double top = area.Bottom - h + ShadowMargin - EdgeGap;
-        try
-        {
-            foreach (Window o in Application.Current.Windows)
-                if (o is AlertWindow { IsVisible: true } a && a.Top < top + h && a.Left + a.ActualWidth > left)
-                    top = Math.Min(top, a.Top - h + 2 * ShadowMargin);
-        }
-        catch { }
-        Left = Math.Max(area.Left, left);
-        Top = Math.Max(area.Top, top);
+        try { CornerCard.Place(this, _monitor, Application.Current.Windows.OfType<AlertWindow>().FirstOrDefault(a => a.IsVisible && a.IsHitTestVisible)); }
+        catch (Exception ex) { Services.DiagnosticLog.LogException("Toast/place", ex); }
     }
 
     private static bool Animate => SystemParameters.ClientAreaAnimation;
-
-    private void Enter()
-    {
-        if (!Animate) return;
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        _root.Opacity = 0;
-        _root.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
-        _shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(Rise, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
-    }
 
     private void Dismiss()
     {
@@ -230,9 +210,7 @@ public sealed class ToastWindow : Window
         _closing = true;
         _life.Stop();
         if (!Animate) { CloseNow(); return; }
-        var fade = new DoubleAnimation(_root.Opacity, 0, TimeSpan.FromMilliseconds(160));
-        fade.Completed += (_, _) => CloseNow();
-        _root.BeginAnimation(OpacityProperty, fade);
+        CornerCard.Exit(_root, CloseNow);
     }
 
     private void CloseNow()

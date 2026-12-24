@@ -137,9 +137,14 @@
          the card around it.
 
          All three share one shape: a row whose buttons differ in shape reads as
-         a mistake. Pressed is a dip in opacity; the hover colours are named
+         a mistake. Pressed dips in opacity and sinks half a pixel; the hover colours are named
          prompt tokens, not 'brand-hi', which is scoped to links. Held by the
          check prompt-buttons. -->
+    <!-- App icons and flags are drawn smaller than their pictures: smoothed, not thinned out. -->
+    <Style TargetType="Image">
+        <Setter Property="RenderOptions.BitmapScalingMode" Value="HighQuality" />
+    </Style>
+
     <Style x:Key="PromptSecondary" TargetType="Button">
         <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingPrompt}" />
         <Setter Property="Height" Value="36" />
@@ -168,6 +173,9 @@
                             <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PromptSecondaryBorderHover}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="RenderTransform">
+                                <Setter.Value><TranslateTransform Y="0.5" /></Setter.Value>
+                            </Setter>
                             <Setter TargetName="Bd" Property="Opacity" Value="0.82" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
@@ -279,6 +287,9 @@
                             <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PromptSecondaryBorderHover}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="RenderTransform">
+                                <Setter.Value><TranslateTransform Y="0.5" /></Setter.Value>
+                            </Setter>
                             <Setter TargetName="Bd" Property="Opacity" Value="0.82" />
                         </Trigger>
                     </ControlTemplate.Triggers>
@@ -304,6 +315,9 @@
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PromptPrimaryHover}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="RenderTransform">
+                                <Setter.Value><TranslateTransform Y="0.5" /></Setter.Value>
+                            </Setter>
                             <Setter TargetName="Bd" Property="Opacity" Value="0.82" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">

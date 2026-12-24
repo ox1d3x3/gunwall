@@ -187,7 +187,7 @@ public sealed class ThemedMessageBox : Window
             Background = Res("BgCard", Brushes.WhiteSmoke),
             BorderBrush = Res("Divider", Brushes.LightGray),
             BorderThickness = new Thickness(0, 1, 0, 0),
-            CornerRadius = new CornerRadius(0, 0, 8, 8),
+            CornerRadius = new CornerRadius(0, 0, 13, 13),
             Padding = new Thickness(24, 14, 24, 14),
             Child = buttons,
         };
@@ -202,22 +202,30 @@ public sealed class ThemedMessageBox : Window
             Background = Res("BgElevated", Brushes.White),
             BorderBrush = Res("BorderBrush", Brushes.Gray),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            // Room around the card for its shadow, which a transparent window
-            // would otherwise clip.
-            Margin = new Thickness(18),
+            CornerRadius = new CornerRadius(14),
             Child = stack,
-            Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 4, Direction = 270, Opacity = 0.35, Color = Colors.Black },
         };
+        // The shadow on its own empty layer, as in the prompt: hovering a button does not
+        // draw it again. The margin is its room, which the window would otherwise clip.
+        var root = new Grid { Margin = new Thickness(CornerCard.Shadow) };
+        root.Children.Add(new Border
+        {
+            Background = card.Background,
+            CornerRadius = card.CornerRadius,
+            IsHitTestVisible = false,
+            Effect = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 4, Direction = 270, Opacity = 0.38, Color = Colors.Black },
+        });
+        root.Children.Add(card);
         card.MouseLeftButtonDown += (_, e) =>
         {
             if (e.ButtonState == MouseButtonState.Pressed)
                 try { DragMove(); } catch { /* released before the move began */ }
         };
-        Content = card;
+        Content = root;
 
         Loaded += (_, _) =>
         {
+            if (SystemParameters.ClientAreaAnimation) CornerCard.Enter(root);
             // Keyboard focus on the default button, so Enter and Space work at once.
             defaultButton?.Focus();
             Activate();

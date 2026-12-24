@@ -37,7 +37,8 @@ public static class IconService
             {
                 if (!File.Exists(path)) return null;
 
-                using var icon = System.Drawing.Icon.ExtractAssociatedIcon(path);
+                // 48, not the usual 32: "Large" icons on a 4K monitor are drawn larger than that.
+                using var icon = System.Drawing.Icon.ExtractIcon(path, 0, 48) ?? System.Drawing.Icon.ExtractAssociatedIcon(path);
                 if (icon == null) return null;
 
                 // CreateBitmapSourceFromHIcon copies the pixels, so the icon handle

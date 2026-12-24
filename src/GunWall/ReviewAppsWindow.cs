@@ -128,7 +128,7 @@ public sealed class ReviewAppsWindow : Window
         text.Children.Add(new TextBlock
         {
             Text = $"{Services.ShownName.Safe(info.ExePath)}  ·  {where}",
-            FontSize = 11,
+            FontSize = 11.5,
             Foreground = Res("TextSecondary", Brushes.Gray),
             TextTrimming = TextTrimming.CharacterEllipsis,
             ToolTip = Services.ShownName.Safe(info.ExePath),
@@ -138,7 +138,7 @@ public sealed class ReviewAppsWindow : Window
             text.Children.Add(new TextBlock
             {
                 Text = Services.SharedRuntimes.WebView2Note,
-                FontSize = 11,
+                FontSize = 11.5,
                 Margin = new Thickness(0, 3, 0, 0),
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = Res("WarnText", Brushes.DarkGoldenrod),

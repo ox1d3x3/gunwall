@@ -9,10 +9,12 @@
     <UseWindowsForms>true</UseWindowsForms>
     <LangVersion>latest</LangVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <!-- The manifest sets the scaling per monitor. The project setting this warning asks
+         for works in Windows Forms programs only; GunWall has WPF windows. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <AssemblyName>GunWall</AssemblyName>
     <RootNamespace>GunWall</RootNamespace>
-    <Version>0.99.250</Version>
+    <Version>0.99.252</Version>
     <Company>Ox1d3x3</Company>
     <Authors>Ox1d3x3</Authors>
     <Product>GunWall Firewall</Product>

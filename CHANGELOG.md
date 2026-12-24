@@ -15,6 +15,36 @@ All notable changes to GunWall are recorded here. Format follows
 
 ---
 
+## [0.99.252] — 2026-12-24
+
+### Changed
+- The connection popup, notifications and dialogs follow GunWall's design throughout: they
+  open and close faster and more quietly, buttons sink slightly when pressed, and a
+  notification is dismissed with a proper icon that is easier to hit.
+- In the popup, what happens if you do not answer is written in a stronger colour.
+- Paths and technical values in **Properties**, notes and the error log use GunWall's own
+  typeface.
+
+## [0.99.251] — 2026-12-24
+
+### Changed
+- The connection popup and GunWall's notifications are larger and easier to read: they are
+  drawn at full size, like Windows' own notifications, instead of at the main window's more
+  compact scale. Dialogs are slightly larger too. All of them still follow **UI size**.
+- Popups and notifications open and close with a smoother motion, and a new notification
+  fades over the one before it. Buttons in them respond to a press. Nothing moves when
+  animation effects are turned off in Windows.
+
+### Fixed
+- GunWall is drawn sharply on every monitor when monitors use different scales. Windows
+  stretched the window on any monitor whose scale differed from the main one.
+- Notifications open on the monitor in use, not always on the main one, and sit exactly in
+  the corner at every scale.
+- The **Undo** notification sits in the corner after the last popup is answered. It stayed
+  a popup's height above it.
+- App icons and flags are smoother, and large app icons are no longer enlarged from a
+  smaller picture.
+
 ## [0.99.250] — 2026-12-24
 
 ### Security

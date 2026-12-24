@@ -2202,7 +2202,7 @@
                                     Style="{StaticResource PrimaryButton}" Click="DnsApplyBlock_Click" Padding="16,8" Margin="0,8,0,0" />
                             <TextBox x:Name="DnsBlockBox" AutomationProperties.Name="Domains to block, one per line" AcceptsReturn="True" TextWrapping="NoWrap"
                                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                                     VerticalContentAlignment="Top" FontFamily="Consolas" />
+                                     VerticalContentAlignment="Top" FontFamily="{DynamicResource MonoFont}" />
                         </DockPanel>
                     </Border>
                 </Grid>

@@ -163,6 +163,9 @@
          near-zero segment that the round caps turn into a point. Used by InfoTip. -->
     <PathGeometry x:Key="IconInfo" Figures="M2,12 A10,10 0 1 0 22,12 A10,10 0 1 0 2,12 Z M12,16.5 L12,11.5 M12,7.75 L12,8" />
 
+    <!-- Dismiss: Lucide "x". -->
+    <PathGeometry x:Key="IconClose" Figures="M18,6 L6,18 M6,6 L18,18" />
+
     <!-- Chevron, for the prompt's detail toggle. -->
     <PathGeometry x:Key="IconChevronDown" Figures="M6,9 L12,15 L18,9" />
     <PathGeometry x:Key="IconChevronUp" Figures="M6,15 L12,9 L18,15" />
