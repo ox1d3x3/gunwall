@@ -19,7 +19,7 @@ project has no reason to make. What shipped and when lives in
 [`CHANGELOG.md`](CHANGELOG.md); this file is only about what is true now and what
 is still open.
 
-GunWall remains **WPF / .NET 8, single elevated portable EXE, one NuGet dependency (WPF-UI), MIT**. See the "Architecture & language" note at the bottom for why it stays single-language.
+GunWall remains **WPF / .NET 10, single elevated portable EXE, one NuGet dependency (WPF-UI), MIT**. See the "Architecture & language" note at the bottom for why it stays single-language.
 
 ---
 
@@ -242,7 +242,7 @@ the first-run experience.*
 
 ## 🧭 Architecture & language note
 
-GunWall stays **single-language C# / .NET 8** on purpose. The work a WFP firewall does is dominated by **kernel transitions (WFP filter add/remove, the kernel event stream) and I/O**, not CPU-bound managed code — so rewriting parts in C, Go, or Rust would add cross-language interop, a heavier build, and a larger footprint **without a measurable performance gain**, while breaking the portable single-EXE / zero-dependency goals. The one place native code would matter — a kernel-mode callout driver — is **not used** by mature user-mode WFP firewalls either, and would require driver signing, kernel debugging, and BSOD risk that contradict GunWall being free, portable, and install-free. The right tool here is exactly what's in use.
+GunWall stays **single-language C# / .NET 10** on purpose. The work a WFP firewall does is dominated by **kernel transitions (WFP filter add/remove, the kernel event stream) and I/O**, not CPU-bound managed code — so rewriting parts in C, Go, or Rust would add cross-language interop, a heavier build, and a larger footprint **without a measurable performance gain**, while breaking the portable single-EXE / zero-dependency goals. The one place native code would matter — a kernel-mode callout driver — is **not used** by mature user-mode WFP firewalls either, and would require driver signing, kernel debugging, and BSOD risk that contradict GunWall being free, portable, and install-free. The right tool here is exactly what's in use.
 
 ---
 

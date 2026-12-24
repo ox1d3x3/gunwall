@@ -64,12 +64,22 @@ Anything that causes GunWall to fail at its job or to weaken the system:
   See the README for context.
 - **The absence of code signing and installer hardening.** These are known gaps,
   tracked openly in the roadmap toward 1.0.
-- **The single elevated process model.** GunWall does not yet split privileges
-  into a service. This is a known architectural limitation, not an undisclosed
-  flaw.
+- **Programs already running as the signed-in user, while Protect settings is off.**
+  GunWall's window opens without administrator rights, so such a program can press its
+  buttons as the user can. With **Protect settings** on, a change that loosens
+  protection needs administrator approval, which Windows by default asks for where other programs
+  cannot reach. A way around that approval is in scope.
 - Findings that require an attacker who already has Administrator rights, since
   such an attacker can disable any user-mode firewall.
 - Reports produced by automated scanners with no demonstrated impact.
+
+## Cryptography
+
+GunWall has no public-key cryptography of its own. Files and updates are compared by
+SHA-256, and the VirusTotal key is encrypted by Windows (DPAPI). HTTPS and DNS over HTTPS
+use the TLS built into Windows, so protection against future quantum computers follows
+Windows: Windows 11 24H2 and later includes post-quantum key exchange (ML-KEM), which is
+off until an administrator enables it. GunWall does not change that setting.
 
 ## Design commitments
 

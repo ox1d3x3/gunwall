@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
   <!-- Always four numbers: with fewer, Windows refuses to start the program (error 14001). -->
-  <assemblyIdentity version="0.99.247.0" name="GunWall.app"/>
+  <assemblyIdentity version="0.99.250.0" name="GunWall.app"/>
 
   <!-- asInvoker since 0.99.229 (stage 4c): the installed window uses the background
        service, which runs the firewall, and opens as the signed-in user - no UAC to

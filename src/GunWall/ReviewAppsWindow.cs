@@ -120,18 +120,18 @@ public sealed class ReviewAppsWindow : Window
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
         text.Children.Add(new TextBlock
         {
-            Text = info.ProcessName,
+            Text = Services.ShownName.Safe(info.ProcessName),
             FontWeight = FontWeights.SemiBold,
             Foreground = Res("TextPrimary", Brushes.Black),
             TextTrimming = TextTrimming.CharacterEllipsis,
         });
         text.Children.Add(new TextBlock
         {
-            Text = $"{info.ExePath}  ·  {where}",
+            Text = $"{Services.ShownName.Safe(info.ExePath)}  ·  {where}",
             FontSize = 11,
             Foreground = Res("TextSecondary", Brushes.Gray),
             TextTrimming = TextTrimming.CharacterEllipsis,
-            ToolTip = info.ExePath,
+            ToolTip = Services.ShownName.Safe(info.ExePath),
         });
         // Shared runtime (0.99.234.2): blocking it also blocks the apps built on it.
         if (Services.SharedRuntimes.IsWebView2(info.ExePath))

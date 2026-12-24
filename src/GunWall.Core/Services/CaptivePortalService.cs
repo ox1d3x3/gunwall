@@ -19,7 +19,7 @@ public static class CaptivePortalService
     {
         AllowAutoRedirect = false
     })
-    { Timeout = TimeSpan.FromSeconds(5) };
+    { Timeout = TimeSpan.FromSeconds(5), MaxResponseContentBufferSize = 64 * 1024 };
 
     /// <summary>One probe. Captive=true means a portal is intercepting.</summary>
     public static async Task<(bool Ok, bool Captive, string Detail)> CheckAsync()

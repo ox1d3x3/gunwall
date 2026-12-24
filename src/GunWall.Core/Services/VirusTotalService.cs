@@ -11,7 +11,7 @@ namespace GunWall.Services;
 /// </summary>
 public sealed class VirusTotalService
 {
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 8 * 1024 * 1024 };
 
     public sealed record Result(bool Ok, int Malicious, int Total, string Message);
 

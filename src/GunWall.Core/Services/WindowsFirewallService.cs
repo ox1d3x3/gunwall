@@ -51,7 +51,7 @@ public static class WindowsFirewallService
     {
         try
         {
-            var psi = new ProcessStartInfo("netsh",
+            var psi = new ProcessStartInfo(ShellHelper.System32("netsh.exe"),
                 $"advfirewall set allprofiles state {(on ? "on" : "off")}")
             {
                 UseShellExecute = false,

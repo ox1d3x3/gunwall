@@ -1252,10 +1252,10 @@
                                 <GridViewColumn Header="PATH" Width="296" gw:Table.SortBy="ExecutablePath">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
-                                            <TextBlock Text="{Binding ExecutablePath}"
+                                            <TextBlock Text="{Binding ShownPath}"
                                                        TextTrimming="CharacterEllipsis"
                                                        FontFamily="{StaticResource MonoFont}" FontSize="11.5"
-                                                       ToolTip="{Binding ExecutablePath}" />
+                                                       ToolTip="{Binding ShownPath}" />
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
@@ -1745,7 +1745,7 @@
                         </ListView.Resources>
                                 <ListView.View>
                                     <GridView>
-                                        <GridViewColumn Header="COUNTRY" Width="232" gw:Table.SortBy="Name">
+                                        <GridViewColumn Header="COUNTRY" Width="232" gw:Table.Min="110" gw:Table.SortBy="Name">
                                             <GridViewColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <Grid>
@@ -1809,8 +1809,8 @@
                         </ListView.Resources>
                                 <ListView.View>
                                     <GridView>
-                                        <GridViewColumn Header="APPLICATION" Width="200" gw:Table.SortBy="Name" DisplayMemberBinding="{Binding Name}" />
-                                        <GridViewColumn Header="DESTINATIONS" Width="128" gw:Table.SortBy="Count">
+                                        <GridViewColumn Header="APPLICATION" Width="200" gw:Table.Min="90" gw:Table.SortBy="Name" DisplayMemberBinding="{Binding Name}" />
+                                        <GridViewColumn Header="DESTINATIONS" Width="128" gw:Table.Min="100" gw:Table.SortBy="Count">
                                             <GridViewColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <TextBlock gw:RollText.Scope="app" gw:RollText.KeyPath="Name" gw:RollText.ValuePath="Count"
@@ -1818,7 +1818,7 @@
                                                 </DataTemplate>
                                             </GridViewColumn.CellTemplate>
                                         </GridViewColumn>
-                                        <GridViewColumn Header="COUNTRIES" Width="106" gw:Table.SortBy="Countries">
+                                        <GridViewColumn Header="COUNTRIES" Width="106" gw:Table.Min="90" gw:Table.SortBy="Countries">
                                             <GridViewColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <TextBlock gw:RollText.Scope="app" gw:RollText.KeyPath="Name" gw:RollText.ValuePath="Countries"
@@ -1904,7 +1904,7 @@
                         </ListView.Resources>
                             <ListView.View>
                                 <GridView>
-                                    <GridViewColumn Header="APPLICATION" Width="280" gw:Table.SortBy="App" DisplayMemberBinding="{Binding App}" />
+                                    <GridViewColumn Header="APPLICATION" Width="280" gw:Table.Min="150" gw:Table.SortBy="App" DisplayMemberBinding="{Binding App}" />
                                     <GridViewColumn Header="DOWN" Width="110" gw:Table.SortBy="DownBytes">
                                             <GridViewColumn.CellTemplate>
                                                 <DataTemplate>
@@ -2048,7 +2048,7 @@
                                     ToolTip="Sends a real DNS query to GunWall's own resolver over loopback, exactly as Windows does, and reports what came back." />
                         </StackPanel>
 
-                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0" VerticalAlignment="Bottom">
+                        <WrapPanel Margin="0,12,0,0" VerticalAlignment="Bottom">
                             <StackPanel Margin="0,0,10,0">
                                 <TextBlock Text="Secure DNS (encrypted)" Style="{StaticResource Muted}" Margin="2,0,0,3" />
                                 <ComboBox x:Name="DnsDohCombo" AutomationProperties.Name="Secure DNS provider" Width="238"
@@ -2074,7 +2074,7 @@
                                       Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"
                                       Margin="0,14,0,0"
                                       ToolTip="Off (recommended): if the encrypted resolver can't be reached, lookups fail instead of silently downgrading to unencrypted DNS." />
-                        </StackPanel>
+                        </WrapPanel>
                         <TextBlock x:Name="DnsResStatus" Style="{StaticResource Muted}" Margin="0,10,0,0" TextWrapping="Wrap"
                                    Text="Stopped. Start the resolver, then point a DNS query (or this PC's DNS) at 127.0.0.1 to use it." />
 
@@ -2147,7 +2147,7 @@
                                 <ListView.View>
                                     <GridView>
                                         <GridViewColumn Header="TIME" Width="84" gw:Table.SortBy="Time" DisplayMemberBinding="{Binding TimeText}" />
-                                        <GridViewColumn Header="DOMAIN" Width="316" gw:Table.SortBy="Domain" DisplayMemberBinding="{Binding Domain}" />
+                                        <GridViewColumn Header="DOMAIN" Width="316" gw:Table.Min="120" gw:Table.SortBy="Domain" DisplayMemberBinding="{Binding Domain}" />
                                         <GridViewColumn Header="TYPE" Width="68" gw:Table.SortBy="Type" DisplayMemberBinding="{Binding Type}" />
                                         <GridViewColumn Header="ACTION" Width="110" gw:Table.SortBy="ActionText">
                                             <GridViewColumn.CellTemplate>
@@ -2189,15 +2189,15 @@
                                 <gw:InfoTip Text="One domain per line; subdomains are included, so example.com also covers ads.example.com. Hosts-style '0.0.0.0 domain' lines and pasted URLs are understood. Prefix a line with @@ to ALLOW it instead - @@example.com keeps that name working even when a category or preset blocks it, so one bad entry in a hundred-thousand-domain list does not mean turning the whole category off. Prefix a line with !! to block it EVERYWHERE - !!example.com also blocks the addresses it resolves to when GunWall cannot tell which app asked, even if those addresses serve other sites; those sites stop working on this PC too, and the Alerts page names them. Use it only for a domain you want gone at any cost. Blocking works two ways: lookups sent to GunWall's resolver return NXDOMAIN, and - with 'Watch system DNS lookups' on - connections to addresses a blocked domain resolved to are blocked in the kernel. The second covers the whole PC, but only for lookups Windows performs: a browser with its own encrypted DNS turned on (Edge and Chrome call it 'Secure DNS') never asks Windows, so GunWall cannot tell which name its connections belong to. Turn that setting off in the browser for blocking to apply to it." />
                             </StackPanel>
                             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                                <Button x:Name="DnsPresetBtn" Content="Download ads + malware preset"
+                                <Button x:Name="DnsPresetBtn" AutomationProperties.Name="Download ads + malware preset"
                                         Style="{StaticResource ActionButton}" Click="DnsPreset_Click"
                                         Padding="12,7" HorizontalAlignment="Left"
-                                        ToolTip="Fetches the StevenBlack unified hosts list (~100k ad/malware domains) and blocks them in this resolver. Stored as dns-blocklist-preset.txt beside the app. Your own lines below stay separate." />
+                                        ToolTip="Fetches the StevenBlack unified hosts list (~100k ad/malware domains) and blocks them in this resolver. Stored as dns-blocklist-preset.txt beside the app. Your own lines below stay separate."><TextBlock Text="Download ads + malware preset" TextWrapping="Wrap" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" /></Button>
                                 <TextBlock x:Name="DnsPresetStatus" Style="{StaticResource Muted}" Margin="0,6,0,0" TextWrapping="Wrap" />
                             </StackPanel>
-                            <Button x:Name="DnsClearCacheBtn" DockPanel.Dock="Bottom" Content="Clear resolver cache"
+                            <Button x:Name="DnsClearCacheBtn" DockPanel.Dock="Bottom" AutomationProperties.Name="Clear resolver cache"
                                     Style="{StaticResource ActionButton}" Click="DnsClearCache_Click" Padding="16,8" Margin="0,6,0,0"
-                                    ToolTip="Drops all cached answers so blocklist changes take effect immediately instead of waiting for TTLs to expire." />
+                                    ToolTip="Drops all cached answers so blocklist changes take effect immediately instead of waiting for TTLs to expire."><TextBlock Text="Clear resolver cache" TextWrapping="Wrap" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" /></Button>
                             <Button x:Name="DnsApplyBlockBtn" DockPanel.Dock="Bottom" Content="Apply blocklist"
                                     Style="{StaticResource PrimaryButton}" Click="DnsApplyBlock_Click" Padding="16,8" Margin="0,8,0,0" />
                             <TextBox x:Name="DnsBlockBox" AutomationProperties.Name="Domains to block, one per line" AcceptsReturn="True" TextWrapping="NoWrap"
@@ -2252,10 +2252,10 @@
                             <ListView.View>
                                 <GridView>
                                     <GridViewColumn Header="TIME" Width="84" gw:Table.SortBy="Time" DisplayMemberBinding="{Binding TimeText}" />
-                                    <GridViewColumn Header="EVENT" Width="240" gw:Table.SortBy="Title">
+                                    <GridViewColumn Header="EVENT" Width="240" gw:Table.Min="150" gw:Table.SortBy="Title">
                                         <GridViewColumn.CellTemplate>
                                             <DataTemplate>
-                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold">
+                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}">
                                                     <TextBlock.Style>
                                                         <Style TargetType="TextBlock">
                                                             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
@@ -2273,7 +2273,7 @@
                                             </DataTemplate>
                                         </GridViewColumn.CellTemplate>
                                     </GridViewColumn>
-                                    <GridViewColumn Header="DETAIL" Width="520" gw:Table.SortBy="Detail" DisplayMemberBinding="{Binding Detail}" />
+                                    <GridViewColumn Header="DETAIL" Width="520" gw:Table.Min="200" gw:Table.SortBy="Detail" DisplayMemberBinding="{Binding Detail}" />
                                 </GridView>
                             </ListView.View>
                         </ListView>
@@ -2334,13 +2334,13 @@
                             <GridView>
                                 <GridViewColumn Header="TIME" Width="84" gw:Table.SortBy="Time"
                                                 DisplayMemberBinding="{Binding TimeText}" />
-                                <GridViewColumn Header="APPLICATION" Width="150" gw:Table.SortBy="AppName"
+                                <GridViewColumn Header="APPLICATION" Width="150" gw:Table.Min="100" gw:Table.SortBy="AppName"
                                                 DisplayMemberBinding="{Binding AppName}" />
                                 <GridViewColumn Header="PROTO" Width="76" gw:Table.SortBy="Protocol"
                                                 DisplayMemberBinding="{Binding Protocol}" />
                                 <GridViewColumn Header="DIRECTION" Width="106" gw:Table.SortBy="Direction"
                                                 DisplayMemberBinding="{Binding Direction}" />
-                                <GridViewColumn Header="REMOTE" Width="200" gw:Table.SortBy="RemoteEndpoint">
+                                <GridViewColumn Header="REMOTE" Width="200" gw:Table.Min="100" gw:Table.SortBy="RemoteEndpoint">
                                                 <GridViewColumn.CellTemplate>
                                                     <DataTemplate>
                                                         <TextBlock Text="{Binding RemoteEndpoint}" Style="{StaticResource DataCell}" />
@@ -2372,7 +2372,7 @@
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn Header="REASON" Width="230" gw:Table.SortBy="Reason">
+                                <GridViewColumn Header="REASON" Width="230" gw:Table.Min="90" gw:Table.SortBy="Reason">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
                                             <TextBlock Text="{Binding Reason}" FontSize="12"
@@ -2412,7 +2412,7 @@
                             <TextBlock Text="ADD A RULE" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
                             <gw:InfoTip Text="Block or allow traffic by remote address, port, protocol and direction." />
                         </StackPanel>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom">
+                        <WrapPanel VerticalAlignment="Bottom">
                             <StackPanel Margin="0,0,8,0">
                                 <TextBlock Text="Action" Style="{StaticResource Muted}" Margin="2,0,0,3" />
                                 <ComboBox x:Name="RuleAction" AutomationProperties.Name="Rule action" MinWidth="106">
@@ -2451,8 +2451,8 @@
                                          VerticalContentAlignment="Center" ToolTip="Local port on this PC (blank = any)" />
                             </StackPanel>
                             <Button Content="Add rule" Style="{StaticResource PrimaryButton}"
-                                    Click="AddRule_Click" Padding="16,9" VerticalAlignment="Bottom" />
-                        </StackPanel>
+                                    Click="AddRule_Click" Padding="16,9" Margin="0,6,0,0" VerticalAlignment="Bottom" />
+                        </WrapPanel>
                         <TextBlock x:Name="RuleHint" Style="{StaticResource Muted}"
                                    Text="Tip: leave address and port blank to match all. Enter an IPv4 like 1.2.3.4."
                                    Margin="0,2,0,0" TextWrapping="Wrap" />
@@ -2491,11 +2491,11 @@
                                                 DisplayMemberBinding="{Binding ActionText}" />
                                 <GridViewColumn Header="DIRECTION" Width="106" gw:Table.SortBy="DirectionText"
                                                 DisplayMemberBinding="{Binding DirectionText}" />
-                                <GridViewColumn Header="MATCH" Width="270" gw:Table.SortBy="TargetText"
+                                <GridViewColumn Header="MATCH" Width="270" gw:Table.Min="140" gw:Table.SortBy="TargetText"
                                                 DisplayMemberBinding="{Binding TargetText}" />
                                 <GridViewColumn Header="STATUS" Width="120" gw:Table.SortBy="StatusText"
                                                 DisplayMemberBinding="{Binding StatusText}" />
-                                <GridViewColumn Header="" Width="100">
+                                <GridViewColumn Header="" Width="118">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
                                             <Button Content="{Binding Protected, Converter={StaticResource ProtectLabel}}"
@@ -2505,7 +2505,7 @@
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn Header="" Width="90">
+                                <GridViewColumn Header="" Width="104">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
                                             <Button Content="Remove" Style="{StaticResource ActionButton}"
@@ -2624,9 +2624,9 @@
                         </ListView.Resources>
                         <ListView.View>
                             <GridView>
-                                <GridViewColumn Header="SERVICE" Width="220" gw:Table.SortBy="Display" DisplayMemberBinding="{Binding Display}" />
+                                <GridViewColumn Header="SERVICE" Width="220" gw:Table.Min="110" gw:Table.SortBy="Display" DisplayMemberBinding="{Binding Display}" />
                                 <GridViewColumn Header="STATUS" Width="90" gw:Table.SortBy="Status" DisplayMemberBinding="{Binding Status}" />
-                                <GridViewColumn Header="NAME" Width="160" gw:Table.SortBy="Name" DisplayMemberBinding="{Binding Name}" />
+                                <GridViewColumn Header="NAME" Width="160" gw:Table.Min="76" gw:Table.SortBy="Name" DisplayMemberBinding="{Binding Name}" />
                                 <GridViewColumn Header="RULE" Width="90" gw:Table.SortBy="BlockedText"
                                                 DisplayMemberBinding="{Binding BlockedText}" />
                                 <!-- 165, not 130. The label is dynamic: "Block service"
@@ -2724,7 +2724,7 @@
                         </ListView.Resources>
                         <ListView.View>
                             <GridView>
-                                <GridViewColumn Header="IP ADDRESS" Width="160" gw:Table.SortBy="IpOrder">
+                                <GridViewColumn Header="IP ADDRESS" Width="124" gw:Table.SortBy="IpOrder">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
                                             <TextBlock Text="{Binding Ip}" Style="{StaticResource DataCell}" />
@@ -2735,7 +2735,7 @@
                                      (0.99.181). Second, beside the address, because it is
                                      the column that answers "what is this?". The tooltip
                                      carries the model and what it announced. -->
-                                <GridViewColumn Header="NAME" Width="200" gw:Table.SortBy="Name">
+                                <GridViewColumn Header="NAME" Width="200" gw:Table.Min="72" gw:Table.SortBy="Name">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
                                             <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"
@@ -2743,18 +2743,18 @@
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn Header="MAC ADDRESS" Width="180" gw:Table.SortBy="Mac">
+                                <GridViewColumn Header="MAC ADDRESS" Width="132" gw:Table.SortBy="Mac">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
                                             <TextBlock Text="{Binding Mac}" Style="{StaticResource DataCell}" />
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn Header="HOST" Width="240" gw:Table.SortBy="Host" DisplayMemberBinding="{Binding Host}" />
-                                <GridViewColumn Header="VENDOR" Width="200" gw:Table.SortBy="Vendor" DisplayMemberBinding="{Binding Vendor}" />
-                                <GridViewColumn Header="LIKELY OS" Width="170" gw:Table.SortBy="Os" DisplayMemberBinding="{Binding Os}" />
-                                <GridViewColumn Header="FLAGS" Width="140" gw:Table.SortBy="Kind" DisplayMemberBinding="{Binding Kind}" />
-                                <GridViewColumn Header="YOUR NOTE" Width="220" gw:Table.SortBy="Note">
+                                <GridViewColumn Header="HOST" Width="240" gw:Table.Min="64" gw:Table.SortBy="Host" DisplayMemberBinding="{Binding Host}" />
+                                <GridViewColumn Header="VENDOR" Width="200" gw:Table.Min="76" gw:Table.SortBy="Vendor" DisplayMemberBinding="{Binding Vendor}" />
+                                <GridViewColumn Header="LIKELY OS" Width="170" gw:Table.Min="80" gw:Table.SortBy="Os" DisplayMemberBinding="{Binding Os}" />
+                                <GridViewColumn Header="FLAGS" Width="140" gw:Table.Min="69" gw:Table.SortBy="Kind" DisplayMemberBinding="{Binding Kind}" />
+                                <GridViewColumn Header="YOUR NOTE" Width="220" gw:Table.Min="80" gw:Table.SortBy="Note">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
                                             <TextBlock Text="{Binding Note}" TextTrimming="CharacterEllipsis"
@@ -2958,9 +2958,9 @@
                             <GridView>
                                 <GridViewColumn Header="TIME" Width="90" gw:Table.SortBy="Time"
                                                 DisplayMemberBinding="{Binding TimeText}" />
-                                <GridViewColumn Header="PROCESS" Width="200" gw:Table.SortBy="ProcessName"
+                                <GridViewColumn Header="PROCESS" Width="200" gw:Table.Min="120" gw:Table.SortBy="ProcessName"
                                                 DisplayMemberBinding="{Binding ProcessName}" />
-                                <GridViewColumn Header="EVENT" Width="460" gw:Table.SortBy="Detail"
+                                <GridViewColumn Header="EVENT" Width="460" gw:Table.Min="200" gw:Table.SortBy="Detail"
                                                 DisplayMemberBinding="{Binding Detail}" />
                             </GridView>
                         </ListView.View>
@@ -3225,21 +3225,21 @@
                                     <ComboBoxItem Content="Allow" Tag="allow" />
                                 </ComboBox>
                             </StackPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                <CheckBox x:Name="PacketLogFileCheck" Content="Log packets to a CSV file"
+                            <WrapPanel Margin="0,-3,0,3">
+                                <CheckBox x:Name="PacketLogFileCheck" Content="Log packets to a CSV file" Margin="0,3,12,3"
                                           Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"
                                           Checked="Pref_Changed" Unchecked="Pref_Changed" />
                                 <Button Content="Open log folder" Style="{StaticResource ActionButton}"
-                                        Click="OpenLogFolder_Click" Margin="12,0,0,0" Padding="10,3" />
+                                        Click="OpenLogFolder_Click" Margin="0,3,8,3" Padding="10,3" />
                                 <Button Content="View error log" Style="{StaticResource ActionButton}"
-                                        Click="ErrorLog_Click" Margin="8,0,0,0" Padding="10,3" />
+                                        Click="ErrorLog_Click" Margin="0,3,8,3" Padding="10,3" />
                                 <Button Content="Verify kernel layers" Style="{StaticResource ActionButton}"
-                                        Click="VerifyLayers_Click" Margin="8,0,0,0" Padding="10,3"
+                                        Click="VerifyLayers_Click" Margin="0,3,8,3" Padding="10,3"
                                         ToolTip="Checks which Windows Filtering Platform layers this build of Windows accepts. Adds and immediately removes a harmless test filter on each - nothing is changed or left behind." />
                                 <Button Content="Check filter integrity" Style="{StaticResource ActionButton}"
-                                        Click="CheckIntegrity_Click" Margin="8,0,0,0" Padding="10,3"
+                                        Click="CheckIntegrity_Click" Margin="0,3,8,3" Padding="10,3"
                                         ToolTip="Asks the kernel whether every filter GunWall installed is still there, and confirms GunWall can still remove its own filtering." />
-                            </StackPanel>
+                            </WrapPanel>
                             <CheckBox x:Name="FullscreenSilentCheck" Content="Silence popups while a fullscreen app or game is running"
                                       Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"
                                       Checked="Pref_Changed" Unchecked="Pref_Changed" />
@@ -3294,9 +3294,9 @@
                                 <gw:InfoTip Text="A blocked program stays blocked when the same file is copied or moved to another folder. An update to an allowed program is not reported." />
                             </StackPanel>
                             <CheckBox x:Name="EtwMeterCheck"
-                                      Content="Experimental: precise per-app data metering (ETW kernel session; falls back to the estimate on any failure)"
+                                      AutomationProperties.Name="Experimental: precise per-app data metering (ETW kernel session; falls back to the estimate on any failure)"
                                       Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"
-                                      Checked="Pref_Changed" Unchecked="Pref_Changed" />
+                                      Checked="Pref_Changed" Unchecked="Pref_Changed"><TextBlock Text="Experimental: precise per-app data metering (ETW kernel session; falls back to the estimate on any failure)" TextWrapping="Wrap" /></CheckBox>
                             <StackPanel Orientation="Horizontal">
                                 <CheckBox x:Name="ExperimentalEventsCheck" Content="Experimental: kernel event detection (catches more apps, may be unstable)" Foreground="{DynamicResource TextPrimary}" Checked="Pref_Changed" Unchecked="Pref_Changed" VerticalAlignment="Center" />
                                 <gw:InfoTip Text="Takes effect a few seconds after Apply. If GunWall becomes unstable after enabling this, turn it off." />
@@ -3327,16 +3327,16 @@
                             </StackPanel>
                             <TextBlock x:Name="WinFwStatus" Text="Checking Windows Firewall status..."
                                        Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,10" />
-                            <StackPanel Orientation="Horizontal">
+                            <WrapPanel Margin="0,-3">
                                 <Button Content="Turn Windows Firewall off" Style="{StaticResource ActionButton}"
-                                        Click="WinFwOff_Click" Margin="0,0,8,0" />
+                                        Click="WinFwOff_Click" Margin="0,3,8,3" />
                                 <Button Content="Turn it back on" Style="{StaticResource ActionButton}"
-                                        Click="WinFwOn_Click" Margin="0,0,8,0" />
+                                        Click="WinFwOn_Click" Margin="0,3,8,3" />
                                 <Button Content="Refresh status" Style="{StaticResource ActionButton}"
-                                        Click="WinFwRefresh_Click" Margin="0,0,8,0" />
+                                        Click="WinFwRefresh_Click" Margin="0,3,8,3" />
                                 <Button Content="Import its block rules" Style="{StaticResource ActionButton}"
-                                        Click="WinFwImport_Click" />
-                            </StackPanel>
+                                        Click="WinFwImport_Click" Margin="0,3" />
+                            </WrapPanel>
                             <TextBlock x:Name="WinFwImportStatus" Style="{StaticResource Muted}" Margin="0,8,0,0" Text="" />
                         </StackPanel>
                     </Border>
@@ -3396,15 +3396,15 @@
                                 <TextBlock Text="RULE PROFILES" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
                                 <gw:InfoTip Text="Save your current per-app allow/block rules as a named profile (e.g. Gaming, Work) and switch between them in one click. Apps not captured in a profile are left untouched; muted apps keep their setting." />
                             </StackPanel>
-                            <StackPanel Orientation="Horizontal">
-                                <ComboBox x:Name="ProfileCombo" AutomationProperties.Name="Rule profile" Width="200" Margin="0,0,8,0" />
+                            <WrapPanel Margin="0,-3">
+                                <ComboBox x:Name="ProfileCombo" AutomationProperties.Name="Rule profile" Width="200" Margin="0,3,8,3" />
                                 <Button x:Name="ProfileApplyBtn" Content="Apply profile" Style="{StaticResource PrimaryButton}"
-                                        Click="ProfileApply_Click" Padding="14,8" Margin="0,0,24,0" />
+                                        Click="ProfileApply_Click" Padding="14,8" Margin="0,3,24,3" />
                                 <TextBox x:Name="ProfileNameBox" AutomationProperties.Name="Name for the new rule profile" Width="170" MinHeight="33" VerticalContentAlignment="Center"
-                                         Margin="0,0,8,0" ToolTip="Name for the new profile (e.g. Gaming)" />
+                                         Margin="0,3,8,3" ToolTip="Name for the new profile (e.g. Gaming)" />
                                 <Button x:Name="ProfileSaveBtn" Content="Save current as" Style="{StaticResource ActionButton}"
-                                        Click="ProfileSave_Click" Padding="14,8" />
-                            </StackPanel>
+                                        Click="ProfileSave_Click" Padding="14,8" Margin="0,3" />
+                            </WrapPanel>
                             <TextBlock x:Name="RuleProfileStatus" Style="{StaticResource Muted}" Margin="0,10,0,0" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>

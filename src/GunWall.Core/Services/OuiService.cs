@@ -166,7 +166,7 @@ public sealed class OuiService
     public static async Task<(int Written, string Message)> DownloadAsync(
         string destPath, CancellationToken ct)
     {
-        using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+        using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(5), MaxResponseContentBufferSize = 64 * 1024 * 1024 };
         client.DefaultRequestHeaders.Add("User-Agent", "GunWall");
 
         var sb = new System.Text.StringBuilder();

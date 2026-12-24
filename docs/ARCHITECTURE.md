@@ -35,7 +35,7 @@ long-term plan differs from what ships today, that is called out explicitly.
 6. **Minimal dependencies.** One control library (WPF UI) for the interface;
    everything else is the .NET base class library and Win32 (see §11).
 
-GunWall uses **WPF on .NET 8** (`net8.0-windows`) rather than WinUI 3, because
+GunWall uses **WPF on .NET 10** (`net10.0-windows`) rather than WinUI 3, because
 WPF compiles to a clean native-host EXE without MSIX packaging or the Windows
 App SDK — which is what makes "open the solution, build, run the EXE" reliable.
 
@@ -381,7 +381,7 @@ of the binding-override rule below.
 
 Ten screens are `ListView` + `GridView`, and all of them draw from three styles in
 `Themes/Controls.xaml`. Retemplated rather than replaced with `ItemsControl`:
-that keeps selection, sorting, virtualisation and the fit-columns menu item,
+that keeps selection, sorting and virtualisation,
 and the visual delta at the end is small.
 
 Each table carries its empty message in `Tag`, shown on `HasItems=False`. Each
@@ -400,6 +400,11 @@ cell, not its formatted text. Only the view is sorted; the collection keeps its 
 order, so the per-second updates still touch only the rows that changed. Columns of
 buttons have no `SortBy` and do not react to the pointer.
 
+Tables do not scroll sideways, so their columns have to fit the window. A second class
+handler in `Controls/Table.cs` narrows the columns that carry `gw:Table.Min` when a
+table is short of room, each in proportion to what it can spare, and restores the
+declared widths when the window grows. Columns without a `Min` (buttons, times,
+verdicts) keep their width. Applications and Connections have their own fitting code.
 One trap is worth stating because it is invisible until it bites: overriding the
 `ListView` template **must** keep
 `Style="{DynamicResource {x:Static GridView.GridViewScrollViewerStyleKey}}"` on

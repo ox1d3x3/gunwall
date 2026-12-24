@@ -239,7 +239,8 @@ corner.
   **Allow** to keep it for good
 - **Chevron (⌄)** — expands full detail: reverse DNS, exact time, full path
 
-When other programs are waiting, the prompt says how many.
+When other programs are waiting, the prompt says how many. Clicks in the first half
+second are ignored, so a double-click cannot answer the next program's question.
 
 **Undo.** After you answer, a small notice in the corner offers **Undo** for a few
 seconds. It puts the program back exactly as it was - for a program you had never
@@ -677,7 +678,8 @@ switched with the sun/moon button at the top right of the window.
 - **Check for updates automatically** — Daily, Weekly or Monthly. **Off by default**
 - **Download updates when one is found** — skipped on metered connections
 - **Update now** — appears only when a release is waiting. The download is
-  verified again before it runs, and nothing installs without this press
+  verified again before it runs, and nothing installs without this press. A release
+  that publishes no checksum is not installed; the releases page is offered instead
 
 While protection is on, a waiting update shows as a yellow dot on the tray icon.
 
@@ -699,7 +701,8 @@ again.
 ### Profile, profiles and backups
 
 - **Profile (rules backup)** — **Export profile** and **Import profile** write or
-  read every rule and setting as one file
+  read every rule and setting as one file. What belongs to this PC, such as a waiting
+  update or its DNS servers, is not taken from the file
 - **Profiles** — save every rule **and setting** under a name (e.g. Home, Work,
   Travel) and switch between them
 - **Rule profiles** — save only your per-app allow/block decisions under a name

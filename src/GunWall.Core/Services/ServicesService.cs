@@ -84,7 +84,7 @@ public sealed class ServicesService
 
     private static string RunSc(string args)
     {
-        var psi = new ProcessStartInfo("sc.exe", args)
+        var psi = new ProcessStartInfo(ShellHelper.System32("sc.exe"), args)
         {
             CreateNoWindow = true,
             UseShellExecute = false,

@@ -205,7 +205,7 @@ public sealed class ConnectionDetector
         var r = new DetectionResult();
         if (string.IsNullOrEmpty(appPath) || IsSelf(appPath)) return r;
 
-        string appName = Path.GetFileNameWithoutExtension(appPath);
+        string appName = ShownName.Safe(Path.GetFileNameWithoutExtension(appPath));
         string remote = remoteAddress ?? "";
 
         // Activity feed: every event, drop or allow.
@@ -353,7 +353,7 @@ public sealed class ConnectionDetector
             if (reason != null)
                 r.Activity.Add(new NetActivityEvent
                 {
-                    ProcessName = Path.GetFileNameWithoutExtension(p.Path),
+                    ProcessName = ShownName.Safe(Path.GetFileNameWithoutExtension(p.Path)),
                     Detail = $"blocked {c.RemoteAddress} ({reason})"
                 });
         }

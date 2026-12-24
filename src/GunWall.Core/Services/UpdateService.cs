@@ -13,7 +13,7 @@ namespace GunWall.Services;
 public static class UpdateService
 {
     // Current shipped version. Bump alongside the csproj <Version>.
-    public const string CurrentVersion = "0.99.247";
+    public const string CurrentVersion = "0.99.250";
 
     private const string ReleasesApi =
         "https://api.github.com/repos/ox1d3x3/gunwall/releases/latest";
@@ -22,7 +22,7 @@ public static class UpdateService
 
     /// <summary>For the version check: a small JSON request that should be quick
     /// or not at all.</summary>
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(12) };
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(12), MaxResponseContentBufferSize = 8 * 1024 * 1024 };
 
     /// <summary>For the installer download, which is around 190 MB.
     ///
@@ -38,7 +38,7 @@ public static class UpdateService
         /// <summary>Direct download URL of the release installer, or "" if the
         /// release carries none.</summary>
         public string AssetUrl { get; init; } = "";
-        /// <summary>Installer size in bytes, for the progress display.</summary>
+        /// <summary>Installer size in bytes, for the question before the download.</summary>
         public long AssetSize { get; init; }
         /// <summary>Expected SHA-256, lowercase hex, or "" if the release did not
         /// publish one. Empty is reported to the user rather than treated as
@@ -78,7 +78,7 @@ public static class UpdateService
     /// treated as a pass. That distinction is the whole point: on an unsigned
     /// binary the checksum is the only integrity story there is.</summary>
     public static async Task<DownloadResult> DownloadInstallerAsync(
-        Result release, IProgress<double>? progress, CancellationToken ct = default)
+        Result release, CancellationToken ct = default)
     {
         if (!IsAllowedDownloadUrl(release.AssetUrl))
             return new DownloadResult(false, "", false,
@@ -139,7 +139,6 @@ public static class UpdateService
                         $"The download redirected to {finalHost}, which is not a "
                         + "GitHub release host. Nothing was saved.");
 
-                long total = resp.Content.Headers.ContentLength ?? release.AssetSize;
                 using var netStream = await resp.Content.ReadAsStreamAsync(ct);
                 using var file = File.Create(dest);
                 var buffer = new byte[81920];
@@ -147,9 +146,9 @@ public static class UpdateService
                 int n;
                 while ((n = await netStream.ReadAsync(buffer, ct)) > 0)
                 {
+                    if ((read += n) > 1024L * 1024 * 1024)
+                        throw new InvalidDataException("the file is far larger than an installer");
                     await file.WriteAsync(buffer.AsMemory(0, n), ct);
-                    read += n;
-                    if (total > 0) progress?.Report((double)read / total);
                 }
             }
 
@@ -272,6 +271,8 @@ public static class UpdateService
             using var doc = JsonDocument.Parse(json);
             string tag = doc.RootElement.TryGetProperty("tag_name", out var t) ? (t.GetString() ?? "") : "";
             string url = doc.RootElement.TryGetProperty("html_url", out var u) ? (u.GetString() ?? ReleasesPage) : ReleasesPage;
+            // It is opened with whatever Windows has for it, so only a GitHub page (0.99.250).
+            if (!url.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase)) url = ReleasesPage;
 
             string latest = NormalizeVersion(tag);
             bool newer = CompareVersions(latest, CurrentVersion) > 0;

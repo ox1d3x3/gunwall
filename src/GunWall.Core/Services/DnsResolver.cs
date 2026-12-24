@@ -602,6 +602,7 @@ public sealed class DnsResolver : IDisposable
                     // OWN cancellation token, never by tearing down the client.
                     // Each request is bounded by PerQueryTimeout below.
                     Timeout = System.Threading.Timeout.InfiniteTimeSpan,
+                    MaxResponseContentBufferSize = 65535,   // the longest DNS message
                     DefaultRequestVersion = new Version(2, 0),
                     DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower
                 };
@@ -1082,6 +1083,7 @@ public sealed class DnsResolver : IDisposable
                 // exactly like a broken internet.
                 if (DnsMessage.Rcode(answer) == DnsMessage.RcodeNameError)
                     ttl = Math.Min(ttl, NegativeTtlSeconds);
+                if (_cache.Count >= MaxResolvedIps) _cache.Clear();
                 _cache[key] = ((byte[])answer.Clone(), DateTime.UtcNow.AddSeconds(ttl));
             }
             TrackResolvedIps(answer, name);
@@ -1217,12 +1219,16 @@ public sealed class DnsResolver : IDisposable
         using var up = new UdpClient(AddressFamily.InterNetwork);
         try
         {
-            await up.SendAsync(query, query.Length, _upstream);
-            var recv = up.ReceiveAsync(ct).AsTask();
-            var done = await Task.WhenAny(recv, Task.Delay(3000, ct));
-            if (done != recv) return null;                  // upstream timed out
-
-            byte[] body = recv.Result.Buffer;
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(3000);
+            // Connected, so Windows passes on only what the upstream itself sent, and
+            // checked against the question: a forged reply would otherwise be handed
+            // out and cached for every program (0.99.250).
+            up.Connect(_upstream);
+            await up.SendAsync(query, limit.Token);
+            byte[] body;
+            do body = (await up.ReceiveAsync(limit.Token)).Buffer;
+            while (!DnsMessage.Answers(query, body));
             // Same rule as the encrypted path: a SERVFAIL is not an answer.
             if (!DnsMessage.IsAuthoritativeResult(body))
             {

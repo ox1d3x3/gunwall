@@ -86,18 +86,6 @@ public sealed class RuleStore
         }
     }
 
-    private static bool IsWritable(string dir)
-    {
-        try
-        {
-            string probe = Path.Combine(dir, ".gw_write_test");
-            File.WriteAllText(probe, "");
-            File.Delete(probe);
-            return true;
-        }
-        catch { return false; }
-    }
-
     public StoreData Load()
     {
         lock (_gate)
@@ -107,7 +95,7 @@ public sealed class RuleStore
                 MigrateFromLegacyLocation();
                 if (!File.Exists(_file)) return new StoreData();
                 string json = ReadProfileText();
-                return JsonSerializer.Deserialize<StoreData>(json) ?? new StoreData();
+                return JsonSerializer.Deserialize<StoreData>(json, ReadOpts) ?? new StoreData();
             }
             catch (Exception ex)
             {
@@ -188,7 +176,7 @@ public sealed class RuleStore
             try
             {
                 if (!File.Exists(_file)) return false;
-                var d = JsonSerializer.Deserialize<StoreData>(ReadShared(_file));
+                var d = JsonSerializer.Deserialize<StoreData>(ReadShared(_file), ReadOpts);
                 if (d == null) return false;
                 data = d;
                 return true;
@@ -260,12 +248,55 @@ public sealed class RuleStore
         File.WriteAllText(filePath, json);
     }
 
-    /// <summary>Reads a profile from a chosen file. Throws on malformed input.</summary>
+    /// <summary>Reads a profile from a chosen file. Throws on malformed input.
+    /// What describes a PC rather than a choice stays behind (0.99.250): the service
+    /// deletes the pending installer and sets the saved DNS servers as SYSTEM, so a
+    /// file naming either could delete any file or redirect this PC's DNS.</summary>
     public StoreData Import(string filePath)
     {
         string json = File.ReadAllText(filePath);
-        return JsonSerializer.Deserialize<StoreData>(json)
-               ?? throw new InvalidDataException("Profile file is empty or invalid.");
+        var data = JsonSerializer.Deserialize<StoreData>(json, ReadOpts)
+                   ?? throw new InvalidDataException("Profile file is empty or invalid.");
+        data.PendingUpdateVersion = "";
+        data.PendingUpdatePath = "";
+        data.DnsRedirectActive = false;
+        data.DnsGamingSession = false;
+        data.DnsSavedAdapters = new();
+        return data;
+    }
+
+    /// <summary>Reading a profile: a null keeps the default, and null entries in lists
+    /// are dropped (0.99.250). A null list was otherwise saved with the profile and
+    /// failed every start after it.</summary>
+    private static readonly JsonSerializerOptions ReadOpts = new()
+    {
+        TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver
+        {
+            Modifiers =
+            {
+                info =>
+                {
+                    foreach (var p in info.Properties)
+                        if (p.Set is { } set)
+                            p.Set = (target, value) => { if (value != null) set(target, DropNulls(value)); };
+                },
+            },
+        },
+    };
+
+    private static object DropNulls(object value)
+    {
+        if (value is System.Collections.IDictionary map)
+        {
+            foreach (var key in map.Keys.Cast<object>().ToList())
+                if (map[key] is { } inside) DropNulls(inside); else map.Remove(key);
+        }
+        else if (value is System.Collections.IList list)
+        {
+            for (int i = list.Count - 1; i >= 0; i--)
+                if (list[i] == null) list.RemoveAt(i);
+        }
+        return value;
     }
 }
 

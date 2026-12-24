@@ -522,7 +522,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             StartUpdateCheckLoop();
             _ = OfferFirstRunDownloadsAsync();
 
-            AboutText.Text = $"GunWall v0.99.247 - free, open-source, no telemetry. " +
+            AboutText.Text = $"GunWall v0.99.250 - free, open-source, no telemetry. " +
                              $"Your profile is saved at: {_firewall.ProfileFolder}";
 
             // Try event-driven detection (kernel net events). If it starts, it
@@ -2018,7 +2018,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private static string DnsPresetPath =>
         Services.ProfilePaths.FileIn(DnsResolver.PresetFileName);
     private static readonly System.Net.Http.HttpClient _dnsPresetHttp =
-        new() { Timeout = TimeSpan.FromSeconds(90) };
+        new() { Timeout = TimeSpan.FromSeconds(90), MaxResponseContentBufferSize = 64 * 1024 * 1024 };
 
     private static List<string> LoadDnsPresetLines()
     {
@@ -4225,7 +4225,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         // Application policy (best-effort, read-only)
         if (!string.IsNullOrEmpty(c.ExePath))
         {
-            InspPath.Text = c.ExePath;
+            InspPath.Text = Services.ShownName.Safe(c.ExePath);
             var status = _firewall.EffectiveStatus(c.ExePath);
             bool blocked = status == AppStatus.Blocked;
             InspStatus.Text = blocked ? "Blocked" : "Allowed";
@@ -7240,7 +7240,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             await System.Threading.Tasks.Task.Run(() => _firewall.ExportDiagnostics(path));
             if (DiagStatus != null) DiagStatus.Text = "Saved to: " + path;
             // Reveal the file in Explorer so it's easy to attach.
-            try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true }); }
+            try { Process.Start(new ProcessStartInfo(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), $"/select,\"{path}\"") { UseShellExecute = true }); }
             catch { }
         }
         catch (Exception ex)
@@ -7269,8 +7269,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             RefreshUpdatesUi();
             if (!r.Ok || !r.UpdateAvailable) return;
 
-            // No installer attached to the release - offer the page, as before.
-            if (r.AssetUrl.Length == 0)
+            // No installer attached, or none that can be checked: offer the page.
+            if (r.AssetUrl.Length == 0 || r.AssetSha256.Length != 64)
             {
                 var open = ThemedMessageBox.Show($"{r.Message}\n\nOpen the downloads page?",
                     "Update available", MessageBoxButton.YesNo, MessageBoxImage.Information);
@@ -7287,73 +7287,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 "Update available", MessageBoxButton.YesNo, MessageBoxImage.Information);
             if (ask != MessageBoxResult.Yes) return;
 
-            await DownloadAndInstallAsync(r);
+            await InstallUpdateAsync(text => UpdateStatus.Text = text);
         }
         catch (Exception ex) { UpdateStatus.Text = "Update check failed."; Debug.WriteLine(ex.Message); }
-    }
-
-    /// <summary>Downloads the release installer, reports what verification found,
-    /// and launches it only if the user agrees.
-    ///
-    /// The verification result is put in front of the user rather than acted on
-    /// silently. A file that failed its checksum is deleted and never offered; a
-    /// file whose checksum could not be established is offered with that stated
-    /// plainly, because on an unsigned binary the checksum is the only integrity
-    /// story there is and quietly skipping it would be the wrong kind of
-    /// convenience.</summary>
-    private async Task DownloadAndInstallAsync(UpdateService.Result r)
-    {
-        var progress = new Progress<double>(f =>
-        {
-            if (UpdateStatus != null)
-                UpdateStatus.Text = $"Downloading update... {f * 100:0}%";
-        });
-
-        var d = await UpdateService.DownloadInstallerAsync(r, progress);
-        if (UpdateStatus != null) UpdateStatus.Text = d.Message;
-
-        if (!d.Ok)
-        {
-            ThemedMessageBox.Show(d.Message, "Update", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-
-        string prompt = d.Verified
-            ? $"Version {r.Latest} downloaded, and its checksum matches the one "
-              + "published with the release.\n\nInstall it now?"
-            : $"Version {r.Latest} downloaded.\n\n"
-              + "The release did not publish a checksum for this file, so GunWall "
-              + "could not confirm it arrived intact.\n\nInstall it anyway?";
-
-        var go = ThemedMessageBox.Show(prompt, "Update",
-            MessageBoxButton.YesNo,
-            d.Verified ? MessageBoxImage.Question : MessageBoxImage.Warning,
-            d.Verified ? MessageBoxResult.Yes : MessageBoxResult.No);
-        if (go != MessageBoxResult.Yes) return;
-
-        try
-        {
-            // Elevated, because it writes to Program Files and the uninstaller it
-            // registers has to be able to remove kernel filters. GunWall does not
-            // replace its own executable - the installer does, after closing this
-            // process - which is the one arrangement that cannot half-succeed.
-            Process.Start(new ProcessStartInfo(d.Path)
-            {
-                UseShellExecute = true,
-                Verb = "runas",
-            });
-            Services.DiagnosticLog.Log(
-                $"Update: launched installer for {r.Latest} (verified={d.Verified}). Exiting.");
-            ExitForUpdate();
-        }
-        catch (Exception ex)
-        {
-            Services.DiagnosticLog.LogException("UpdateInstall", ex);
-            ThemedMessageBox.Show(
-                $"The installer could not be started: {ex.Message}\n\n"
-                + $"It was saved to:\n{d.Path}\n\nYou can run it yourself.",
-                "Update", MessageBoxButton.OK, MessageBoxImage.Warning);
-        }
     }
 
     // ================================================================ VirusTotal
@@ -8416,7 +8352,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         try
         {
             System.IO.Directory.CreateDirectory(_firewall.UpdateFolder);
-            var dl = await UpdateService.DownloadInstallerAsync(release, null);
+            var dl = await UpdateService.DownloadInstallerAsync(release);
 
             if (!dl.Ok || !dl.Verified)
             {
@@ -8463,6 +8399,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
     }
 
+    private async void UpdNow_Click(object sender, RoutedEventArgs e) =>
+        await InstallUpdateAsync(text => { if (UpdPendingStatus != null) UpdPendingStatus.Text = text; });
+
     /// <summary>
     /// Installs a pending update - on a deliberate press, and never otherwise.
     ///
@@ -8471,13 +8410,17 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     /// one open handle that denies writers, so nothing can replace the file in the
     /// gap between the two. A verified path is not a verified file; this runs
     /// elevated.
+    ///
+    /// The one way an installer is started (0.99.250): Update now and the dashboard's
+    /// Check for updates both come here. The dashboard had its own, which ran the
+    /// file by its path some time after checking it.
     /// </summary>
-    private async void UpdNow_Click(object sender, RoutedEventArgs e)
+    /// <param name="say">Shows progress where the button is.</param>
+    private async Task InstallUpdateAsync(Action<string> say)
     {
         if (_updateBusy)
         {
-            if (UpdPendingStatus != null)
-                UpdPendingStatus.Text = "A check or download is already in progress.";
+            say("A check or download is already in progress.");
             return;
         }
 
@@ -8485,7 +8428,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (UpdNowBtn != null) UpdNowBtn.IsEnabled = false;
         try
         {
-            if (UpdPendingStatus != null) UpdPendingStatus.Text = "Checking the release...";
+            say("Checking the release...");
             var r = await UpdateService.CheckAsync();
 
             if (!RecordReleaseCheck(r))
@@ -8494,9 +8437,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 // A failed check changes nothing and runs nothing - including not
                 // deleting the file that is waiting. No newer release has already
                 // been cleared by RecordReleaseCheck.
-                if (!r.Ok && UpdPendingStatus != null)
-                    UpdPendingStatus.Text = "Could not reach the release to verify the "
-                        + "installer, so nothing was run. Try again when online.";
+                say(r.Ok ? r.Message
+                    : "Could not reach the release to verify the installer, so nothing was "
+                      + "run. Try again when online.");
                 return;
             }
 
@@ -8504,18 +8447,16 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             string path = _firewall.PendingUpdatePath;
             if (path.Length == 0 || !System.IO.File.Exists(path))
             {
-                if (UpdPendingStatus != null) UpdPendingStatus.Text = "Downloading...";
-                if (!await DownloadPendingUpdateAsync(r)) return;
+                say("Downloading...");
+                if (!await DownloadPendingUpdateAsync(r)) { say(_firewall.LastUpdateCheckResult); return; }
                 path = _firewall.PendingUpdatePath;
                 if (path.Length == 0) return;
             }
 
             if (r.AssetSha256 is not { Length: 64 })
             {
-                if (UpdPendingStatus != null)
-                    UpdPendingStatus.Text = "This release did not publish a checksum, so "
-                        + "Update now will not install it. Check for updates on the "
-                        + "dashboard can, with a warning.";
+                say("This release did not publish a checksum, so GunWall cannot check the "
+                    + "installer and will not run it. It is on the releases page.");
                 return;
             }
 
@@ -8546,10 +8487,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                     + "the published checksum. Deleted rather than run.");
                 _firewall.SetPendingUpdate(r.Latest, "");   // deletes the file
                 RefreshUpdatesUi();
-                if (UpdPendingStatus != null)
-                    UpdPendingStatus.Text = "The stored installer no longer matched the "
+                say("The stored installer no longer matched the "
                         + "published checksum and was deleted. Press Update now to fetch it "
-                        + "again.";
+                        + "again.");
                 return;
             }
 
@@ -8558,6 +8498,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         catch (Exception ex)
         {
             Services.DiagnosticLog.LogException("UpdateNow", ex);
+            say("The installer was not started.");
             ShowError(ex);
         }
         finally
@@ -9384,7 +9325,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (dlg.ShowDialog() != true) return;
         _entityAppPath = dlg.FileName;
         if (EntityAppLabel != null)
-            EntityAppLabel.Text = "Applies to: " + System.IO.Path.GetFileName(_entityAppPath);
+            EntityAppLabel.Text = "Applies to: " + Services.ShownName.Safe(System.IO.Path.GetFileName(_entityAppPath));
     }
 
     private void EntityAllApps_Click(object sender, RoutedEventArgs e)

@@ -66,7 +66,7 @@ public partial class AlertWindow : Window
         }
 
         UiZoom.Apply(this);   // popups follow the UI size (0.99.227)
-        _info = info;
+        _info = info = info with { ProcessName = GunWall.Services.ShownName.Safe(info.ProcessName) };
         _onBlock = onBlock;
         _onAllow = onAllow;
         _strictMode = strictMode;
@@ -84,7 +84,7 @@ public partial class AlertWindow : Window
             ? "\u2014 (no remote yet)"
             : $"{info.Protocol.ToLowerInvariant()}://{info.RemoteAddress}";
         PortText.Text = info.RemotePort == 0 ? "\u2014" : PortLabel(info.RemotePort);
-        PathText.Text = info.ExePath;
+        PathText.Text = GunWall.Services.ShownName.Safe(info.ExePath);
         DateText.Text = info.Time.ToString("g");
         SignatureText.Text = "Checking...";
         SignatureText.ToolTip = "Checking the digital signature...";
@@ -117,7 +117,7 @@ public partial class AlertWindow : Window
         // place it properly; and re-place it on every size change, because
         // opening Details makes it taller and it should grow up from the corner
         // rather than walk down past the bottom of the screen.
-        ContentRendered += (_, _) => PositionBottomRight();
+        ContentRendered += (_, _) => { PositionBottomRight(); _shownAt = Environment.TickCount64; };
         SizeChanged += (_, _) => PositionBottomRight();
     }
 
@@ -210,9 +210,18 @@ public partial class AlertWindow : Window
         _ => port.ToString()
     };
 
+    private long _shownAt = long.MaxValue;
+
+    /// <summary>A click in the first half second was aimed at something else (0.99.250):
+    /// what was on screen before, or the previous question - the next one opens in the
+    /// same place, and the second half of a double-click answered it unread. The
+    /// countdown answers with the window itself as sender.</summary>
+    private bool TooSoon(object sender) =>
+        sender != this && Environment.TickCount64 < Math.Min(_shownAt, long.MaxValue - 500) + 500;
+
     private async void Allow_Click(object sender, RoutedEventArgs e)
     {
-        if (_decided) return;
+        if (_decided || TooSoon(sender)) return;
         _decided = true;
         StopCountdown();
         // In alert mode this is a no-op (app already allowed by default);
@@ -294,7 +303,7 @@ public partial class AlertWindow : Window
     /// marked to end by itself (0.99.235 for until restart, 0.99.241 for the others).</summary>
     private void AllowFor_Click(object sender, RoutedEventArgs e)
     {
-        if (_decided) return;
+        if (_decided || TooSoon(sender)) return;
         _for = ((sender as FrameworkElement)?.Tag as string) switch
         {
             "hour" => GunWall.Models.TemporaryAllow.OneHour,
@@ -331,13 +340,14 @@ public partial class AlertWindow : Window
 
     private async void Block_Click(object sender, RoutedEventArgs e)
     {
-        if (_decided) return;
+        if (_decided || TooSoon(sender)) return;
         _decided = true;
         StopCountdown();
         IsEnabled = false;
         try { await _onBlock(); }
         catch (Exception ex)
         {
+            GunWall.Services.DiagnosticLog.LogException("Popup/Block", ex);
             ThemedMessageBox.Show($"Could not block: {ex.Message}", "GunWall",
                 MessageBoxButton.OK, MessageBoxImage.Error);
         }
@@ -542,22 +552,6 @@ public partial class AlertWindow : Window
             }
         };
         _countdown.Start();
-    }
-
-    private static object BuildAllowContent(string text)
-    {
-        var sp = new System.Windows.Controls.StackPanel
-        { Orientation = System.Windows.Controls.Orientation.Horizontal };
-        sp.Children.Add(new System.Windows.Shapes.Ellipse
-        {
-            Width = 10, Height = 10,
-            Fill = (Brush)System.Windows.Application.Current.FindResource("AllowText"),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 8, 0)
-        });
-        sp.Children.Add(new System.Windows.Controls.TextBlock
-        { Text = text, FontWeight = FontWeights.SemiBold });
-        return sp;
     }
 
     private void StopCountdown() => _countdown?.Stop();

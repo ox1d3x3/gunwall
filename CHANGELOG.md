@@ -15,6 +15,64 @@ All notable changes to GunWall are recorded here. Format follows
 
 ---
 
+## [0.99.250] — 2026-12-24
+
+### Security
+- An imported profile, a restored backup or a saved profile could make the background
+  service delete any file on the PC, or set the PC's DNS servers, because those entries
+  were taken from the file. They no longer are, and only an installer in GunWall's own
+  updates folder is ever deleted. Where GunWall has no copy of a custom blocklist, the
+  list has to be chosen again after an import.
+- GunWall runs on .NET 10. .NET 8, which the installer carried, stopped receiving
+  security updates in November 2026.
+- **Check for updates** on the dashboard installs the way **Update now** does: the
+  installer is checked against the published checksum at the moment it is started. A
+  release without a checksum is no longer installed; the releases page is offered.
+- Other programs can no longer load their code into GunWall through .NET's startup hook
+  setting, or by leaving a copy of a Windows library or tool beside a portable GunWall.
+- DNS resolver without encryption accepts a reply only from the DNS server it asked and
+  only for the question it asked. A forged reply was passed on and remembered.
+- A file name can no longer be made to look like another one with text-direction
+  characters, such as a program shown as "photoexe.jpg". They appear as a visible mark.
+- Downloaded blocklists are checked name by name before they reach the hosts file, and
+  every download has a size limit.
+
+### Fixed
+- The second click of a double-click on the connection popup answered the next program's
+  question unread. A popup ignores clicks in its first half second.
+- A profile with empty entries could stop GunWall from starting properly after an import.
+- Blocklist lines separated by a tab were not read.
+- The DNS resolver's memory of answers had no upper limit.
+
+## [0.99.249] — 2026-12-24
+
+### Fixed
+- Tables fit the window. Columns past the edge of a table could not be reached: YOUR
+  NOTE of Network scan in a window of the default size, and in a narrow one also its
+  LIKELY OS and FLAGS, and part of **Block host** in Windows services, of REASON in
+  Packet log and of ACTION in DNS resolver. Text columns now become narrower and end in
+  "...", and take their width back when the window grows.
+- Rows of controls wrap onto a second line when they do not fit. In a narrow window
+  **Check filter integrity** in Settings was cut and **Fall back to plaintext if
+  encryption fails** in DNS resolver was out of reach.
+- The text of **Remove** and **Unprotect** in Rules was cut at the edge of the button,
+  and in a narrow window that of **Download ads + malware preset** in DNS resolver.
+
+## [0.99.248] — 2026-12-24
+
+### Fixed
+- The text of red buttons vanished in the light theme while the pointer was on them,
+  while they were pressed, and while they were busy or unavailable. They turned
+  near-white under white text. They keep their red now, darker under the pointer and
+  darker again when pressed, in both themes.
+- **Allow** on the connection popup became lighter under the pointer in the dark theme,
+  which made its text harder to read. It becomes darker, as in the light theme.
+- The theme button in the top bar showed Windows' dotted box when reached with the
+  keyboard, not GunWall's focus ring.
+- A program that had ended while Windows still held on to it could be listed as "PID"
+  and a number on the Applications page, with **Show all running apps** ticked. It is
+  listed by its name.
+
 ## [0.99.247] — 2026-12-24
 
 ### Fixed

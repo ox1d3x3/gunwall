@@ -3126,17 +3126,15 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         // from a caller would be a file deletion run as SYSTEM.
         if (path.Length > 0)
         {
-            string full = System.IO.Path.GetFullPath(path);
-            string folder = System.IO.Path.GetFullPath(UpdateFolder).TrimEnd('\\', '/') + System.IO.Path.DirectorySeparatorChar;
-            if (!full.StartsWith(folder, StringComparison.OrdinalIgnoreCase))
+            if (!InUpdateFolder(path))
                 throw new ArgumentException("an update must be in GunWall's updates folder");
-            path = full;
+            path = System.IO.Path.GetFullPath(path);
         }
         // A file for a version we are no longer offering is not a saving, it is
         // a stale installer that Update now might run. Removed here so the two
         // can never disagree.
         string old = _data.PendingUpdatePath;
-        if (old.Length > 0 && !string.Equals(old, path, StringComparison.OrdinalIgnoreCase))
+        if (old.Length > 0 && !string.Equals(old, path, StringComparison.OrdinalIgnoreCase) && InUpdateFolder(old))
         {
             try { if (System.IO.File.Exists(old)) System.IO.File.Delete(old); }
             catch (Exception ex) { DiagnosticLog.LogException("SetPendingUpdate/cleanup", ex); }
@@ -3145,6 +3143,13 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         _data.PendingUpdateVersion = version ?? "";
         _data.PendingUpdatePath = path ?? "";
         SaveStore();
+    }
+
+    private bool InUpdateFolder(string path)
+    {
+        string folder = System.IO.Path.GetFullPath(UpdateFolder).TrimEnd('\\', '/') + System.IO.Path.DirectorySeparatorChar;
+        try { return System.IO.Path.GetFullPath(path).StartsWith(folder, StringComparison.OrdinalIgnoreCase); }
+        catch { return false; }   // not a path at all
     }
 
     /// <summary>Where a pending installer is kept.
@@ -4654,7 +4659,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
                 net.AppendLine("GunWall DNS selection: " + CurrentDnsProvider);
                 net.AppendLine();
                 net.AppendLine("===== ipconfig /all =====");
-                net.AppendLine(RunCapture("ipconfig", "/all"));
+                net.AppendLine(RunCapture(ShellHelper.System32("ipconfig.exe"), "/all"));
                 net.AppendLine();
                 // The configuration Windows is REALLY using, both address
                 // families plus name-resolution policy. ipconfig alone hides
@@ -5402,7 +5407,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
     public async System.Threading.Tasks.Task<string> UpdateBlocklistsOnlineAsync()
     {
         var results = new List<string>();
-        using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(45) };
+        using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(45), MaxResponseContentBufferSize = 64 * 1024 * 1024 };
         http.DefaultRequestHeaders.Add("User-Agent", "GunWall");
 
         foreach (var cat in Models.BlocklistCatalog.All)
@@ -5442,21 +5447,13 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
             if (line.Length == 0 || line[0] == '#') continue;
 
             string domain;
-            if (line.StartsWith("0.0.0.0 ", StringComparison.Ordinal) ||
-                line.StartsWith("127.0.0.1 ", StringComparison.Ordinal))
-            {
-                var parts = line.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-                if (parts.Length < 2) continue;
-                domain = parts[1];
-            }
-            else if (!line.Contains(' ') && line.Contains('.'))
-            {
-                domain = line; // bare-domain list
-            }
+            var parts = line.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 2 && parts[0] is "0.0.0.0" or "127.0.0.1") domain = parts[1];
+            else if (parts.Length == 1 && line.Contains('.')) domain = line; // bare-domain list
             else continue;
 
             domain = domain.Trim().TrimEnd('.').ToLowerInvariant();
-            if (domain.Length == 0 || domain == "0.0.0.0" || domain == "localhost" || domain.Contains('/'))
+            if (domain is "0.0.0.0" or "localhost" || !IsPlainDomain(domain))   // it goes into the hosts file
                 continue;
             yield return domain;
         }
@@ -5635,6 +5632,15 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         ForgetSnooze();   // this session's pause, and none carried in from the file
         imported.SnoozeUntilUtc = null;
         imported.SnoozeRestoresProtection = false;
+        // Without GunWall's own copy, ReloadCustomList reads the list from the path in
+        // the profile - as SYSTEM, any file the profile names (0.99.250).
+        if (!System.IO.File.Exists(CustomListCopyPath)) imported.CustomBlocklistPath = "";
+        // What belongs to this PC stays as it is here, and never comes from the file (0.99.250).
+        imported.PendingUpdateVersion = _data.PendingUpdateVersion;
+        imported.PendingUpdatePath = _data.PendingUpdatePath;
+        imported.DnsRedirectActive = _data.DnsRedirectActive;
+        imported.DnsGamingSession = _data.DnsGamingSession;
+        imported.DnsSavedAdapters = _data.DnsSavedAdapters;
         _data = imported;
         _knownSet = null;
         SaveStore();
@@ -5683,7 +5689,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         var r = await UpdateService.CheckAsync();
         if (!r.Ok) return "the release could not be checked: " + r.Message;
         if (!r.UpdateAvailable) { SetPendingUpdate("", ""); return "no newer version"; }
-        var dl = await UpdateService.DownloadInstallerAsync(r, null);
+        var dl = await UpdateService.DownloadInstallerAsync(r);
         if (!dl.Ok || !dl.Verified)
         {
             try { if (dl.Path.Length > 0 && System.IO.File.Exists(dl.Path)) System.IO.File.Delete(dl.Path); } catch { }
@@ -5714,7 +5720,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
     /// lines, or throws.</summary>
     public async System.Threading.Tasks.Task<int> DownloadDnsPresetInServiceAsync()
     {
-        using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(90) };
+        using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(90), MaxResponseContentBufferSize = 64 * 1024 * 1024 };
         string body = await http.GetStringAsync(DnsResolver.PresetUrl);
         if (body.Length < 10000) throw new System.IO.InvalidDataException("the preset was too small - unexpected content");
         string dest = ProfilePaths.FileIn(DnsResolver.PresetFileName);

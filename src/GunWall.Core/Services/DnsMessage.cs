@@ -140,6 +140,19 @@ public static class DnsMessage
         return pos <= msg.Length ? pos : -1;
     }
 
+    /// <summary>Whether <paramref name="reply"/> is a reply to <paramref name="query"/>:
+    /// the same id, marked as a reply, for the same question. A name's case may come
+    /// back changed; its type and class may not.</summary>
+    public static bool Answers(byte[] query, byte[] reply)
+    {
+        int end = QuestionEnd(query);
+        if (end < 0 || reply.Length < end) return false;
+        if (reply[0] != query[0] || reply[1] != query[1] || (reply[2] & 0x80) == 0) return false;
+        if (reply[4] != query[4] || reply[5] != query[5]) return false;
+        return System.Text.Ascii.EqualsIgnoreCase(query.AsSpan(12, end - 16), reply.AsSpan(12, end - 16))
+               && query.AsSpan(end - 4, 4).SequenceEqual(reply.AsSpan(end - 4, 4));
+    }
+
     private static bool SkipName(byte[] msg, ref int pos)
     {
         int p = pos;

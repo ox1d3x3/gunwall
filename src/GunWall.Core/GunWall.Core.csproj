@@ -11,7 +11,7 @@
        enforce that. -->
   <PropertyGroup>
     <OutputType>Library</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>GunWall.Core</AssemblyName>
     <RootNamespace>GunWall</RootNamespace>
@@ -34,6 +34,16 @@
        assembly allowed to. -->
   <ItemGroup>
     <InternalsVisibleTo Include="GunWall" />
+  </ItemGroup>
+
+  <!-- Windows' own libraries come from System32 only (0.99.250). By default a DLL of
+       the same name beside GunWall.exe is loaded first, and a portable copy runs as
+       administrator from wherever it was saved. -->
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.InteropServices.DefaultDllImportSearchPathsAttribute">
+      <_Parameter1>System.Runtime.InteropServices.DllImportSearchPath.System32</_Parameter1>
+      <_Parameter1_IsLiteral>true</_Parameter1_IsLiteral>
+    </AssemblyAttribute>
   </ItemGroup>
 
 </Project>

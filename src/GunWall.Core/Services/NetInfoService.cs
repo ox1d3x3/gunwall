@@ -60,7 +60,7 @@ public static class NetInfoService
 
             if (await Task.WhenAny(resolve, Task.Delay(1500)) == resolve &&
                 resolve.Status == TaskStatus.RanToCompletion)
-                host = resolve.Result.HostName;
+                host = ShownName.Safe(resolve.Result.HostName);
         }
         catch
         {

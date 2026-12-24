@@ -467,6 +467,7 @@
          Still a ToggleButton so IsChecked keeps its meaning for the handler:
          checked = light. -->
     <Style x:Key="ThemeSwitch" TargetType="ToggleButton">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="Width" Value="30" />
@@ -912,19 +913,36 @@
         <Setter Property="MinHeight" Value="36" />
         <Setter Property="Padding" Value="18,0" />
         <Setter Property="FontSize" Value="13" />
-        <Style.Triggers>
-            <!-- The spec's hover and pressed are brightness shifts on the same
-                 fill, not different colours. -->
-            <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="Opacity" Value="0.88" />
-            </Trigger>
-            <Trigger Property="IsPressed" Value="True">
-                <Setter Property="Opacity" Value="0.76" />
-            </Trigger>
-            <Trigger Property="IsEnabled" Value="False">
-                <Setter Property="Opacity" Value="0.4" />
-            </Trigger>
-        </Style.Triggers>
+        <!-- Its own template: the library's paints a near-white fill over Background
+             on hover, press and disable, and white text disappears on it. Hover and
+             press are brightness shifts on the same fill, as the design has them. -->
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid>
+                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{TemplateBinding Border.CornerRadius}" />
+                        <Border x:Name="Shade" Background="Black" Opacity="0"
+                                CornerRadius="{TemplateBinding Border.CornerRadius}" />
+                        <ContentPresenter Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Shade" Property="Opacity" Value="0.12" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Shade" Property="Opacity" Value="0.24" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.4" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <!-- ======================= Action button ======================= -->
@@ -1291,14 +1309,17 @@
                             Padding="10,0,10,10" SnapsToDevicePixels="True">
                         <!-- Headers are short, static and never wrap, so the
                              tracking approximation is safe here too. -->
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Bottom">
-                            <TextBlock x:Name="ht" Text="{TemplateBinding Content}" gw:Tracking.Em="0.10"
-                                       Foreground="{DynamicResource TextTertiary}" />
-                            <Path x:Name="sortarrow" Width="7" Height="4" Margin="5,0,0,4" Stretch="Fill"
+                        <!-- The arrow keeps its place and the text ends in "..." when a
+                             small window narrows the column. -->
+                        <DockPanel HorizontalAlignment="Left" VerticalAlignment="Bottom">
+                            <Path x:Name="sortarrow" DockPanel.Dock="Right" Width="7" Height="4" Margin="5,0,0,4" Stretch="Fill"
                                   VerticalAlignment="Bottom" Visibility="Collapsed"
                                   Stroke="{DynamicResource TextPrimary}" StrokeThickness="1.4"
                                   Data="{DynamicResource IconChevronDown}" />
-                        </StackPanel>
+                            <TextBlock x:Name="ht" Text="{TemplateBinding Content}" gw:Tracking.Em="0.10"
+                                       TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource TextTertiary}" />
+                        </DockPanel>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">

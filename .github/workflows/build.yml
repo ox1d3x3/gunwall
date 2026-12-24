@@ -15,10 +15,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup .NET 8
+      - name: Setup .NET 10
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
 
       # Since 0.99.190 the engine lives in src/GunWall.Core. Uploading a release by
       # copying files over the repository adds and replaces but never deletes, so
@@ -47,7 +47,7 @@ jobs:
       - name: Build (Release, x64)
         run: dotnet build GunWall.sln --configuration Release --no-restore /p:Platform=x64
 
-      - name: Publish single-file EXE (needs the .NET 8 Desktop Runtime)
+      - name: Publish single-file EXE (needs the .NET 10 Desktop Runtime)
         run: >
           dotnet publish src/GunWall/GunWall.csproj
           --configuration Release

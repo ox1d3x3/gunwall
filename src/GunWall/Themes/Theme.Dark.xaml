@@ -49,7 +49,7 @@
     <SolidColorBrush x:Key="PromptSecondaryBorder" Color="#3B414A" />
     <SolidColorBrush x:Key="PromptSecondaryBorderHover" Color="#59616D" />
     <SolidColorBrush x:Key="PromptPrimaryBorder" Color="#FF6A55" />
-    <SolidColorBrush x:Key="PromptPrimaryHover" Color="#FF6A55" />
+    <SolidColorBrush x:Key="PromptPrimaryHover" Color="#E0341D" />
     <SolidColorBrush x:Key="WarnText" Color="#FFB020" />        <!-- 'warn' -->
     <SolidColorBrush x:Key="WarnFill" Color="#21FFB020" />      <!-- 'warn-bg' -->
     <SolidColorBrush x:Key="InfoText" Color="#7C838E" />        <!-- neutral pill uses 't3' -->

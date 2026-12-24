@@ -127,6 +127,9 @@ public sealed class AppInfo : System.ComponentModel.INotifyPropertyChanged
     }
     private string _name = "";
     public string ExecutablePath { get; set; } = "";
+    /// <summary>The path as shown; rules use ExecutablePath.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string ShownPath => GunWall.Services.ShownName.Safe(ExecutablePath);
     public AppStatus Status
     {
         get => _status;
@@ -334,8 +337,10 @@ public sealed class AppInfo : System.ComponentModel.INotifyPropertyChanged
 /// </summary>
 public sealed class FirewallRule
 {
+    private string _displayName = "";
+
     public string ExecutablePath { get; set; } = "";
-    public string DisplayName { get; set; } = "";
+    public string DisplayName { get => _displayName; set => _displayName = GunWall.Services.ShownName.Safe(value); }
     public AppStatus Status { get; set; } = AppStatus.Blocked;
 
     /// <summary>WFP filter IDs created for this rule (connect/recv, v4/v6).</summary>

@@ -25,7 +25,7 @@ public partial class AppPropertiesWindow : Window
 
         IconImage.Source = app.Icon as System.Windows.Media.ImageSource;
         NameText.Text = app.Name;
-        PathText.Text = string.IsNullOrEmpty(app.ExecutablePath) ? "\u2014" : app.ExecutablePath;
+        PathText.Text = string.IsNullOrEmpty(app.ExecutablePath) ? "\u2014" : Services.ShownName.Safe(app.ExecutablePath);
         ConnText.Text = app.ActiveConnections.ToString();
         StatusText.Text = app.Status.ToString();
         PublisherText.Text = string.IsNullOrWhiteSpace(app.Publisher) ? "\u2014" : app.Publisher;

@@ -161,7 +161,7 @@ public static class HostsFileService
     {
         try
         {
-            var psi = new ProcessStartInfo("ipconfig", "/flushdns")
+            var psi = new ProcessStartInfo(ShellHelper.System32("ipconfig.exe"), "/flushdns")
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,

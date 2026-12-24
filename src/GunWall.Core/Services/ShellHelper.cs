@@ -13,6 +13,11 @@ namespace GunWall.Services;
 /// </summary>
 public static class ShellHelper
 {
+    /// <summary>The full path of a Windows tool. By bare name, Windows looks in the
+    /// program's own folder first: a netsh.exe left beside a portable copy would run
+    /// as administrator (0.99.250).</summary>
+    public static string System32(string tool) => Path.Combine(Environment.SystemDirectory, tool);
+
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr ILCreateFromPathW(string pszPath);
 

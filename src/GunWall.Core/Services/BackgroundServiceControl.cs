@@ -26,7 +26,7 @@ public static class BackgroundServiceControl
     {
         try
         {
-            var psi = new ProcessStartInfo("sc.exe", args)
+            var psi = new ProcessStartInfo(ShellHelper.System32("sc.exe"), args)
             {
                 UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardOutput = true, RedirectStandardError = true,

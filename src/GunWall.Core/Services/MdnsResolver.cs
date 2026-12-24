@@ -363,7 +363,7 @@ public static class MdnsResolver
         var sb = new StringBuilder(s.Length);
         foreach (char c in s.TrimEnd('.'))
             if (!char.IsControl(c)) sb.Append(c);
-        string t = sb.ToString().Trim();
+        string t = ShownName.Safe(sb.ToString()).Trim();
         return t.Length <= 63 ? t : t[..63];
     }
 

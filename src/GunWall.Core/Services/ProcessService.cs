@@ -89,7 +89,10 @@ public sealed class ProcessService
             var live = new HashSet<int>(LiveProcessIds());
             foreach (int pid in live)
                 if (!_cache.ContainsKey(pid))
-                    _cache[pid] = (SafeProcessName(pid), ResolvePath(pid));
+                {
+                    string path = ResolvePath(pid);
+                    _cache[pid] = (ShownName.Safe(SafeProcessName(pid, path)), path);
+                }
 
             var dead = _cache.Keys.Where(pid => !live.Contains(pid)).ToList();
             foreach (var pid in dead) _cache.Remove(pid);
@@ -176,9 +179,10 @@ public sealed class ProcessService
             .ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-    private static string SafeProcessName(int pid)
+    private static string SafeProcessName(int pid, string path)
     {
         try { using var p = Process.GetProcessById(pid); return p.ProcessName; }
-        catch { return $"PID {pid}"; }
+        // A process that has ended but is still held open has a path and no name (0.99.248).
+        catch { return path.Length > 0 ? System.IO.Path.GetFileNameWithoutExtension(path) : $"PID {pid}"; }
     }
 }

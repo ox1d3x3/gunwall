@@ -111,7 +111,7 @@ public sealed class GeoIpService
     /// <summary>Successful / failed API fetches this session (diagnostics).</summary>
     public long ApiOkCount => System.Threading.Interlocked.Read(ref _apiOkCount);
     public long ApiFailCount => System.Threading.Interlocked.Read(ref _apiFailCount);
-    private static readonly HttpClient _apiClient = new() { Timeout = TimeSpan.FromSeconds(5) };
+    private static readonly HttpClient _apiClient = new() { Timeout = TimeSpan.FromSeconds(5), MaxResponseContentBufferSize = 1024 * 1024 };
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, GeoInfo> _apiCache = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _apiInflight = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> _apiRetryAt = new();
@@ -620,7 +620,17 @@ public sealed class GeoIpService
             {
                 await using var netStream = await resp.Content.ReadAsStreamAsync(token);
                 await using var gz = new GZipStream(netStream, CompressionMode.Decompress);
-                await gz.CopyToAsync(outFile, token);
+                // A small file can unpack to one that fills the disk (0.99.250); the
+                // tables are about 40 MB.
+                var buffer = new byte[81920];
+                long total = 0;
+                int n;
+                while ((n = await gz.ReadAsync(buffer, token)) > 0)
+                {
+                    if ((total += n) > 512L * 1024 * 1024)
+                        throw new InvalidDataException("the GeoIP download is far larger than a GeoIP table");
+                    await outFile.WriteAsync(buffer.AsMemory(0, n), token);
+                }
             },
             // A row is: start<TAB>end<TAB>ASN<TAB>country<TAB>description. The
             // first field is numeric in both the v4 (u32) and v6 tables, which is

@@ -19,14 +19,14 @@ public issue tracker.
 
 ## Building
 
-Prerequisites: **Visual Studio 2022** (17.8+) with the **.NET desktop development** workload, or the standalone [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
+Prerequisites: **Visual Studio 2026** with the **.NET desktop development** workload, or the standalone [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
 
 **Visual Studio**
 
 1. Open `GunWall.sln`.
 2. Set configuration **Release**, platform **x64**.
 3. **Build → Build Solution** (`Ctrl+Shift+B`).
-4. The executable appears in `src/GunWall/bin/x64/Release/net8.0-windows/GunWall.exe`.
+4. The executable appears in `src/GunWall/bin/x64/Release/net10.0-windows/GunWall.exe`.
 
 **Command line**
 
@@ -47,8 +47,8 @@ dotnet publish src/GunWall/GunWall.csproj -c Release -r win-x64 ^
 **Requirements**
 
 - Windows 10 (2004+) or Windows 11, 64-bit
-- Visual Studio 2022 (17.8+) with the *.NET desktop development* workload, or
-  the standalone [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
+- Visual Studio 2026 with the *.NET desktop development* workload, or
+  the standalone [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
 - Administrator rights to run — the Windows Filtering Platform will not accept
   filters otherwise
 
@@ -58,7 +58,7 @@ dotnet publish src/GunWall/GunWall.csproj -c Release -r win-x64 ^
 dotnet build GunWall.sln -c Release
 ```
 
-The executable lands in `src/GunWall/bin/x64/Release/net8.0-windows/GunWall.exe`,
+The executable lands in `src/GunWall/bin/x64/Release/net10.0-windows/GunWall.exe`,
 with `GunWall.Core.dll` (the engine library) beside it.
 
 The solution has two projects: `src/GunWall.Core`, the engine (firewall, rules,
@@ -153,7 +153,7 @@ hardware with a diagnostics export.
 
 ## Code style
 
-- C# 12, `net8.0-windows`, nullable enabled, Release/x64.
+- C# 14, `net10.0-windows`, nullable enabled, Release/x64.
 - Follow the conventions already in the file you are editing rather than
   introducing new ones.
 - Comment the *why*, not the *what*. Struct offsets, filter weights, and

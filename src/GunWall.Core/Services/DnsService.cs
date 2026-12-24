@@ -49,7 +49,7 @@ public static class DnsService
     {
         try
         {
-            var psi = new ProcessStartInfo("netsh", args)
+            var psi = new ProcessStartInfo(ShellHelper.System32("netsh.exe"), args)
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -92,7 +92,7 @@ public static class DnsService
     {
         try
         {
-            var psi = new ProcessStartInfo("netsh", args)
+            var psi = new ProcessStartInfo(ShellHelper.System32("netsh.exe"), args)
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,

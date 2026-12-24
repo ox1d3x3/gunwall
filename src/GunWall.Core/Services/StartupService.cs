@@ -17,7 +17,7 @@ public static class StartupService
     {
         try
         {
-            var psi = new ProcessStartInfo("schtasks.exe", $"/query /tn \"{TaskName}\"")
+            var psi = new ProcessStartInfo(ShellHelper.System32("schtasks.exe"), $"/query /tn \"{TaskName}\"")
             {
                 CreateNoWindow = true,
                 UseShellExecute = false,
@@ -112,7 +112,7 @@ public static class StartupService
 
     private static bool RunSchtasks(string args)
     {
-        var psi = new ProcessStartInfo("schtasks.exe", args)
+        var psi = new ProcessStartInfo(ShellHelper.System32("schtasks.exe"), args)
         {
             CreateNoWindow = true,
             UseShellExecute = false,

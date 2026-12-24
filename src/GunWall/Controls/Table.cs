@@ -140,8 +140,43 @@ public static class Table
     private static readonly DependencyProperty SortedColumnProperty =
         DependencyProperty.RegisterAttached("SortedColumn", typeof(GridViewColumn), typeof(Table));
 
-    static Table() =>
+    static Table()
+    {
         EventManager.RegisterClassHandler(typeof(GridViewColumnHeader), ButtonBase.ClickEvent, new RoutedEventHandler(Header_Click));
+        EventManager.RegisterClassHandler(typeof(ListView), FrameworkElement.SizeChangedEvent, new SizeChangedEventHandler(List_SizeChanged));
+    }
+
+    // ------------------------------------------- fitting the window (0.99.249)
+
+    /// <summary>On a GridViewColumn: how narrow it may become when its table is short of
+    /// room. Not set: it keeps its width, as buttons, times and verdicts should.</summary>
+    public static readonly DependencyProperty MinProperty =
+        DependencyProperty.RegisterAttached("Min", typeof(double), typeof(Table), new PropertyMetadata(0.0));
+
+    public static void SetMin(DependencyObject o, double v) => o.SetValue(MinProperty, v);
+    public static double GetMin(DependencyObject o) => (double)o.GetValue(MinProperty);
+
+    /// <summary>The width a column has in the markup, before it was first shrunk.</summary>
+    private static readonly DependencyProperty DeclaredProperty =
+        DependencyProperty.RegisterAttached("Declared", typeof(double), typeof(Table), new PropertyMetadata(double.NaN));
+
+    /// <summary>Tables do not scroll sideways, so a column past the edge cannot be reached.
+    /// The columns with a Min give up room, each in proportion to what it can spare, and
+    /// get it back when the window grows. A table without one is left alone.</summary>
+    private static void List_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (!e.WidthChanged || sender is not ListView { View: GridView grid } list || !grid.Columns.Any(c => GetMin(c) > 0)) return;
+        double Declared(GridViewColumn c) => (double)c.GetValue(DeclaredProperty);
+        foreach (var c in grid.Columns)
+            if (double.IsNaN(Declared(c))) c.SetValue(DeclaredProperty, c.Width);
+
+        double over = grid.Columns.Sum(Declared) - (list.ActualWidth - SystemParameters.VerticalScrollBarWidth - 12);
+        var give = grid.Columns.Where(c => GetMin(c) > 0).ToList();
+        // Above 1 at a high zoom: narrower than asked for still beats out of reach.
+        double share = Math.Max(0, over / give.Sum(c => Declared(c) - GetMin(c)));
+        foreach (var c in give)
+            c.Width = Math.Floor(Math.Max(24, Declared(c) - (Declared(c) - GetMin(c)) * share));
+    }
 
     /// <summary>One click sorts, the second reverses, the third gives back the table's own
     /// order. Only the view is sorted: the collection keeps its order, so a refresh still

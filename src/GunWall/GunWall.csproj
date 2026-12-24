@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
@@ -12,7 +12,7 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <AssemblyName>GunWall</AssemblyName>
     <RootNamespace>GunWall</RootNamespace>
-    <Version>0.99.247</Version>
+    <Version>0.99.250</Version>
     <Company>Ox1d3x3</Company>
     <Authors>Ox1d3x3</Authors>
     <Product>GunWall Firewall</Product>
@@ -24,6 +24,10 @@
          For normal F5 debugging in Visual Studio these are ignored. -->
     <SelfContained>false</SelfContained>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <!-- DOTNET_STARTUP_HOOKS loads any DLL into a .NET program before it starts, set by
+         any program for the signed-in user. Inside GunWall.exe it would count as
+         GunWall, and run as administrator with it (0.99.250). -->
+    <StartupHookSupport>false</StartupHookSupport>
   </PropertyGroup>
 
   <!-- Memory (0.99.233): the collector compacts the long-lived heap rather than
@@ -80,6 +84,16 @@
          MIT terms require. This is GunWall's only package dependency; see
          docs/ARCHITECTURE.md for what that changes and what it does not. -->
     <PackageReference Include="WPF-UI" Version="4.3.0" />
+  </ItemGroup>
+
+  <!-- Windows' own libraries come from System32 only (0.99.250). By default a DLL of
+       the same name beside GunWall.exe is loaded first, and a portable copy runs as
+       administrator from wherever it was saved. -->
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.InteropServices.DefaultDllImportSearchPathsAttribute">
+      <_Parameter1>System.Runtime.InteropServices.DllImportSearchPath.System32</_Parameter1>
+      <_Parameter1_IsLiteral>true</_Parameter1_IsLiteral>
+    </AssemblyAttribute>
   </ItemGroup>
 
 </Project>
