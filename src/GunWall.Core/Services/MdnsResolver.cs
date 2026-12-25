@@ -554,7 +554,7 @@ public static class MdnsResolver
         var list = new List<IPAddress>();
         try
         {
-            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            foreach (var ni in NetworkMonitor.IpAdapters())
             {
                 if (ni.OperationalStatus != OperationalStatus.Up) continue;
                 if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;

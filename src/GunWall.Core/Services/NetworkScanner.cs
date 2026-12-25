@@ -216,7 +216,7 @@ public sealed class NetworkScanner
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            foreach (var ni in NetworkMonitor.IpAdapters())
             {
                 if (ni.OperationalStatus != OperationalStatus.Up) continue;
                 foreach (var g in ni.GetIPProperties().GatewayAddresses)
@@ -257,7 +257,7 @@ public sealed class NetworkScanner
         var prefixes = new List<string>();
         try
         {
-            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            foreach (var ni in NetworkMonitor.IpAdapters())
             {
                 if (ni.OperationalStatus != OperationalStatus.Up) continue;
                 if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;

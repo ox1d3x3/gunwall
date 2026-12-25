@@ -238,10 +238,8 @@ public sealed class NetworkProbe : IDisposable
     /// <summary>The adapters without their networks: quick, nothing is sent.</summary>
     internal static List<NetworkAdapter> Adapters()
     {
-        // Only what carries IP: Windows lists some forty more, one per filter layer of each card.
-        var all = NetworkInterface.GetAllNetworkInterfaces().Where(ni =>
-            ni.NetworkInterfaceType is not (NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
-            && (ni.Supports(NetworkInterfaceComponent.IPv4) || ni.Supports(NetworkInterfaceComponent.IPv6))).ToList();
+        var all = NetworkMonitor.IpAdapters().Where(ni =>
+            ni.NetworkInterfaceType is not (NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)).ToList();
         var kinds = KindsOf(string.Join(",", all.Select(ni => ni.Id)));
         var list = new List<NetworkAdapter>();
         foreach (var ni in all)

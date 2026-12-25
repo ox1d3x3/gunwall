@@ -255,73 +255,107 @@ public sealed class NetworkMonitor
     // ---- Bandwidth ----------------------------------------------------------
 
     /// <summary>
-    /// Returns cumulative bytes (received, sent) summed across all operational,
-    /// non-loopback interfaces. The UI subtracts successive samples to compute
-    /// instantaneous throughput.
+    /// The adapters that carry IP. Ask here, never Windows directly: on .NET 10 its
+    /// list also holds every filter layer bound to a card, each with the card's own type,
+    /// state and byte counters. Four adapters became 22, and Ethernet traffic was counted
+    /// five times (0.99.265).
     /// </summary>
-    private bool _loggedAdapterScan;
+    public static IEnumerable<NetworkInterface> IpAdapters() =>
+        NetworkInterface.GetAllNetworkInterfaces().Where(CarriesIp);
+
+    internal static bool CarriesIp(NetworkInterface ni) =>
+        ni.Supports(NetworkInterfaceComponent.IPv4) || ni.Supports(NetworkInterfaceComponent.IPv6);
+
+    /// <summary>A VPN's or an overlay network's adapter. 53 is IF_TYPE_PROP_VIRTUAL
+    /// (ipifcons.h), what WireGuard, Wintun and Tailscale report.</summary>
+    internal static bool IsTunnel(NetworkInterface ni)
+    {
+        if (ni.NetworkInterfaceType is NetworkInterfaceType.Tunnel or (NetworkInterfaceType)53) return true;
+        string d = (ni.Description + " " + ni.Name).ToLowerInvariant();
+        return d.Contains("vpn") || d.Contains("wintun") || d.Contains("wireguard")
+            || d.Contains("tap-") || d.Contains("zerotier") || d.Contains("tailscale");
+    }
+
+    /// <summary>The adapters whose bytes add up to this PC's traffic. What goes through a
+    /// tunnel also goes through the card below it, so a tunnel counts only on its own.</summary>
+    internal static NetworkInterface[] Counted(IEnumerable<NetworkInterface> adapters)
+    {
+        var up = adapters.Where(n => CarriesIp(n) && n.OperationalStatus == OperationalStatus.Up
+                                     && n.NetworkInterfaceType != NetworkInterfaceType.Loopback).ToArray();
+        var cards = up.Where(n => !IsTunnel(n) && n.NetworkInterfaceType != NetworkInterfaceType.Ppp).ToArray();
+        return cards.Length > 0 ? cards : up;
+    }
+
+    private const long ListEveryMs = 30_000;
+    private volatile NetworkInterface[]? _adapters;
+    private volatile bool _changed;
+    private long _listedMs;
+    private readonly Dictionary<string, (long Rx, long Tx)> _seen = new();   // under itself, with the totals
+    private long _rx, _tx;
+
+    public NetworkMonitor() => NetworkChange.NetworkAddressChanged += (_, _) => _changed = true;
 
     /// <summary>
-    /// Sum of bytes in/out across active (Up, non-loopback) adapters. Each adapter is
-    /// read inside its own try/catch: some virtual/tunnel drivers (WinTUN-based VPNs,
-    /// userspace tunnels, etc.) throw on GetIPStatistics, and a single failure must NOT
-    /// abort the whole sum - otherwise the baseline never establishes and the throughput
-    /// meter silently reads zero even while a real NIC is moving data. On the first call
-    /// we write a one-time per-adapter scan to the diagnostics log so the active path can
-    /// be confirmed from an exported bundle.
+    /// Bytes received and sent since the first call; the caller subtracts two of them. Asking
+    /// Windows for the adapters takes 6 to 10 ms, reading them half of one, so they are listed
+    /// again when an address changed, and every 30 seconds (0.99.265; every second before,
+    /// which was most of what the window did while hidden).
     /// </summary>
     public (long received, long sent) GetCumulativeBytes()
     {
-        long rx = 0, tx = 0;
-        bool log = !_loggedAdapterScan;
-        System.Text.StringBuilder? sb = log ? new System.Text.StringBuilder() : null;
-
-        var adapters = NetworkInterface.GetAllNetworkInterfaces()
-            .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
-            .ToArray();
-        _adapters = adapters;
-        foreach (var nic in adapters)
+        long now = Environment.TickCount64;
+        if (_adapters == null || _changed || now - _listedMs >= ListEveryMs)
         {
-            try
-            {
-                var stats = nic.GetIPStatistics();
-                rx += stats.BytesReceived;
-                tx += stats.BytesSent;
-                sb?.Append("  + ").Append(nic.Name).Append(" [").Append(nic.NetworkInterfaceType)
-                  .Append("] rx=").Append(stats.BytesReceived).Append(" tx=").Append(stats.BytesSent).Append('\n');
-            }
-            catch (Exception ex)
-            {
-                // A flaky virtual/tunnel adapter must not zero the whole meter.
-                sb?.Append("  ! ").Append(nic.Name).Append(" [").Append(nic.NetworkInterfaceType)
-                  .Append("] stats unavailable: ").Append(ex.Message).Append('\n');
-            }
+            _changed = false;   // before the listing: a change during it lists again
+            bool first = _adapters == null;
+            var counted = Counted(NetworkInterface.GetAllNetworkInterfaces());
+            Use(counted);
+            _listedMs = now;
+            if (first) DiagnosticLog.Log("Throughput: counted on " + (counted.Length == 0 ? "no adapter"
+                : string.Join(", ", counted.Select(n => $"{n.Name} [{n.NetworkInterfaceType}]"))) + ".");
         }
-
-        if (log)
-        {
-            _loggedAdapterScan = true;
-            try { DiagnosticLog.Log("Throughput adapter scan (Up, non-loopback):\n" + sb); } catch { }
-        }
-        return (rx, tx);
+        return ReadKnownAdapters();
     }
 
-    private volatile NetworkInterface[]? _adapters;
+    /// <summary>One that is left out starts anew when it counts again: a tunnel is counted only
+    /// while no card is up, and must not bring what it moved in between.</summary>
+    internal void Use(NetworkInterface[] adapters)
+    {
+        lock (_seen)
+        {
+            foreach (string id in _seen.Keys.Except(adapters.Select(n => n.Id)).ToList()) _seen.Remove(id);
+            _adapters = adapters;
+        }
+    }
 
-    /// <summary>The same sum from the adapters the last <see cref="GetCumulativeBytes"/>
-    /// found (0.99.246). For the graph, which reads four times a second on the window's
-    /// thread: listing the adapters takes 5 ms, reading the ones already listed 0.1 ms. The
-    /// sampling loop lists them again every interval, so a new one is a moment late.</summary>
+    /// <summary>The same from the adapters already listed (0.99.246): for the graph, which
+    /// reads four times a second on the window's thread.</summary>
     public (long received, long sent) ReadKnownAdapters()
     {
-        // Nothing listed yet: 0 now and the true count next would draw a huge spike.
-        if (_adapters is not { } adapters) return GetCumulativeBytes();
-        long rx = 0, tx = 0;
-        foreach (var nic in adapters)
+        lock (_seen)
         {
-            try { var stats = nic.GetIPStatistics(); rx += stats.BytesReceived; tx += stats.BytesSent; }
-            catch { }   // gone, or a tunnel driver without counters: as above
+            foreach (var nic in _adapters ?? Array.Empty<NetworkInterface>())
+            {
+                // Each on its own: some tunnel drivers throw here, and one of them must not
+                // stop the count of the others.
+                try { var s = nic.GetIPStatistics(); Count(nic.Id, s.BytesReceived, s.BytesSent); }
+                catch { }
+            }
+            return (_rx, _tx);
         }
-        return (rx, tx);
+    }
+
+    /// <summary>Adds what an adapter moved since it was last read. One seen for the first time
+    /// adds nothing, and neither does one that was reset: a cable plugged in again would
+    /// otherwise add everything since Windows started to one second.</summary>
+    internal (long Rx, long Tx) Count(string id, long rx, long tx)
+    {
+        if (_seen.TryGetValue(id, out var was))
+        {
+            _rx += Math.Max(0, rx - was.Rx);
+            _tx += Math.Max(0, tx - was.Tx);
+        }
+        _seen[id] = (rx, tx);
+        return (_rx, _tx);
     }
 }

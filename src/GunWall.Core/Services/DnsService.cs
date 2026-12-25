@@ -30,11 +30,11 @@ public static class DnsService
 
     private static IEnumerable<string> ActiveAdapterNames()
     {
-        foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+        foreach (var ni in NetworkMonitor.IpAdapters())
         {
             if (ni.OperationalStatus != OperationalStatus.Up) continue;
             if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
-            if (ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
+            if (NetworkMonitor.IsTunnel(ni)) continue;   // the VPN's own DNS (0.99.265: WireGuard and Tailscale were not recognised)
             yield return ni.Name;
         }
     }
@@ -110,7 +110,8 @@ public static class DnsService
         }
     }
 
-    /// <summary>Applies a DNS preset to all active adapters. Returns adapters changed.</summary>
+    /// <summary>Applies a DNS preset to all active adapters but tunnels: a VPN keeps its own DNS.
+    /// Returns adapters changed.</summary>
     public static int Apply(DnsPreset preset)
     {
         int changed = 0;
@@ -132,69 +133,6 @@ public static class DnsService
         HostsFileService.FlushDns();
         return changed;
     }
-
-    // ================================================= §3 Phase 2: system routing
-    // These only ever touch PHYSICAL adapters (ActiveAdapterNames skips loopback and
-    // tunnels), so a VPN's in-tunnel DNS is never modified - no leak risk.
-
-    /// <summary>True when a VPN/overlay tunnel adapter is up (PIA, WireGuard, TAP,
-    /// ZeroTier, Tailscale, ...) so the UI can explain DNS precedence honestly.</summary>
-    public static bool TunnelAdapterUp()
-    {
-        try
-        {
-            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
-            {
-                if (ni.OperationalStatus != OperationalStatus.Up) continue;
-                if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
-                string d = (ni.Description + " " + ni.Name).ToLowerInvariant();
-                if (ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel ||
-                    d.Contains("vpn") || d.Contains("wintun") || d.Contains("wireguard") ||
-                    d.Contains("openvpn") || d.Contains("tap-") ||
-                    d.Contains("zerotier") || d.Contains("tailscale"))
-                    return true;
-            }
-        }
-        catch { }
-        return false;
-    }
-
-    /// <summary>Reads each active physical adapter's current IPv4 DNS setting from the
-    /// registry (locale-independent, unlike parsing netsh output). An empty NameServer
-    /// value means the adapter takes DNS from DHCP.</summary>
-    public static List<SavedAdapterDns> CaptureAdapterDns()
-    {
-        var list = new List<SavedAdapterDns>();
-        try
-        {
-            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
-            {
-                if (ni.OperationalStatus != OperationalStatus.Up) continue;
-                if (ni.NetworkInterfaceType is NetworkInterfaceType.Loopback
-                                            or NetworkInterfaceType.Tunnel) continue;
-                string ns = "";
-                try
-                {
-                    using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
-                        @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\" + ni.Id);
-                    ns = (k?.GetValue("NameServer") as string ?? "").Trim();
-                }
-                catch { }
-                var servers = ns.Split(new[] { ',', ' ', ';' }, StringSplitOptions.RemoveEmptyEntries).ToList();
-                list.Add(new SavedAdapterDns { Name = ni.Name, WasDhcp = servers.Count == 0, Servers = servers });
-            }
-        }
-        catch { }
-        return list;
-    }
-
-    /// <summary>True when a captured state just reflects GunWall's own redirect
-    /// (every adapter static on 127.0.0.1) - e.g. after a crash before restore.
-    /// Such a capture must never overwrite the genuine saved state.</summary>
-    public static bool LooksLikeOurRedirect(List<SavedAdapterDns> captured) =>
-        captured.Count > 0 && captured.All(s =>
-            !s.WasDhcp && s.Servers.Count == 1 &&
-            (s.Servers[0] == "127.0.0.1" || s.Servers[0] == "::1"));
 
     // NOTE: GunWall no longer changes this PC's DNS settings. The routing
     // feature was removed because taking over port 53 puts the firewall in
