@@ -15,6 +15,18 @@ All notable changes to GunWall are recorded here. Format follows
 
 ---
 
+## [0.99.258] — 2026-12-25
+
+### Added
+- **History** page: which programs connected to which sites, for up to 90 days, and whether
+  they were allowed or blocked. Search by program, site, address, country or network; choose
+  a range; select a row for the details. Connections are recorded with the window closed too.
+- Recording is off until **Start recording** is pressed. Days are kept for 30 days, or 7 or
+  90. **Clear history** deletes everything at once.
+- The history stays on this PC, in a folder only Windows and administrators can open. It is
+  never part of a diagnostics export, a profile or a backup, and the uninstaller always
+  deletes it. With **Protect settings** on, reading it needs an administrator's approval.
+
 ## [0.99.257] — 2026-12-25
 
 ### Fixed

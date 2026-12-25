@@ -58,6 +58,12 @@
         <PathGeometry Figures="M12,7.5 L12,12 L15,13.8" />
     </GeometryGroup>
 
+    <!-- History: a calendar with a clock (Lucide calendar-clock). -->
+    <GeometryGroup x:Key="IconHistory">
+        <PathGeometry Figures="M16,2 V5 M17,15.5 V17.2 L18,17.825 M21,8.936 V5 A2,2 0 0 0 19,3 H5 A2,2 0 0 0 3,5 V19 A2,2 0 0 0 5,21 H8.935 M3,9 H12.873 M8,2 V5" />
+        <EllipseGeometry Center="17,17" RadiusX="5" RadiusY="5" />
+    </GeometryGroup>
+
     <!-- Packet log: a document with a folded corner. -->
     <GeometryGroup x:Key="IconPackets">
         <PathGeometry Figures="M14,3 H6.5 A1.5,1.5 0 0 0 5,4.5 V19.5 A1.5,1.5 0 0 0 6.5,21 H17.5 A1.5,1.5 0 0 0 19,19.5 V8 Z" />

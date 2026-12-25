@@ -317,6 +317,13 @@
                                 <TextBlock x:Name="NavPacketsLabel" Style="{StaticResource SideNavLabel}" Text="Packet log" />
                             </DockPanel>
                         </RadioButton>
+                        <RadioButton x:Name="NavHistory" Style="{StaticResource SideNavButton}" Checked="Nav_Checked" Tag="History">
+                            <DockPanel LastChildFill="True">
+                                <Path Style="{StaticResource NavIcon}" Data="{StaticResource IconHistory}" VerticalAlignment="Center"
+                                               Margin="0,0,11,0" DockPanel.Dock="Left"/>
+                                <TextBlock x:Name="NavHistoryLabel" Style="{StaticResource SideNavLabel}" Text="History" />
+                            </DockPanel>
+                        </RadioButton>
                         <RadioButton x:Name="NavConnections" Style="{StaticResource SideNavButton}" Checked="Nav_Checked" Tag="Connections">
                             <DockPanel LastChildFill="True">
                                 <Path Style="{StaticResource NavIcon}" Data="{StaticResource IconConnections}" VerticalAlignment="Center"
@@ -2385,6 +2392,178 @@
                         </ListView.View>
                     </ListView>
                 </Border>
+            </Grid>
+
+            <!-- ========== History (0.99.258) ========== -->
+            <Grid x:Name="PanelHistory" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" Margin="0,0,0,14">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="History" Style="{StaticResource H1}" />
+                        <gw:InfoTip Margin="9,3,0,0" VerticalAlignment="Center"
+                                    Text="Which programs connected to which sites, and whether GunWall let them. It is kept on this PC only and is never part of a diagnostics export, profile or backup. Anyone who can open GunWall at this PC's screen can read it, also the programs of other Windows users; with Settings - Protect settings on, reading needs an administrator's approval. A program that looks names up with its own encrypted DNS shows addresses instead of names. When several sites share one address, the name can be the wrong one of them." />
+                    </StackPanel>
+                    <StackPanel x:Name="HistoryTools" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                        <TextBox x:Name="HistorySearch" AutomationProperties.Name="Search history" Tag="Search history..." Style="{StaticResource SearchBox}"
+                                 TextChanged="HistorySearch_TextChanged" MaxLength="200"
+                                 ToolTip="Program, site, address, country or network" Margin="0,0,8,0" />
+                        <Button Content="Clear history" Style="{StaticResource ActionButton}" Click="HistoryClear_Click" />
+                    </StackPanel>
+                </Grid>
+
+                <Grid x:Name="HistoryBar" Grid.Row="1" Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                        <TextBlock x:Name="HistoryStatus" Style="{StaticResource Muted}" TextWrapping="Wrap" />
+                        <TextBlock x:Name="HistoryWarning" Visibility="Collapsed" FontSize="12" Margin="0,3,0,0" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource WarnText}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <TextBlock Text="Keep for" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ComboBox x:Name="HistoryKeep" AutomationProperties.Name="Keep history for" MinWidth="106" Margin="0,0,8,0"
+                                  SelectionChanged="HistoryKeep_Changed">
+                            <ComboBoxItem Content="7 days" />
+                            <ComboBoxItem Content="30 days" />
+                            <ComboBoxItem Content="90 days" />
+                        </ComboBox>
+                        <Button x:Name="HistoryToggle" Content="Start recording" Style="{StaticResource ActionButton}" Click="HistoryToggle_Click" />
+                    </StackPanel>
+                </Grid>
+
+                <Grid x:Name="HistoryFilters" Grid.Row="2" Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <!-- Chosen in code: a chip checked here would call its handler while the window is built. -->
+                    <WrapPanel Margin="-6,0,0,0">
+                        <RadioButton x:Name="HistoryToday" Content="Today" Tag="1" GroupName="HistoryRange"
+                                     Style="{StaticResource FilterChip}" Checked="HistoryRange_Checked" />
+                        <RadioButton x:Name="History7" Content="7 days" Tag="7" GroupName="HistoryRange"
+                                     Style="{StaticResource FilterChip}" Checked="HistoryRange_Checked" />
+                        <RadioButton x:Name="History30" Content="30 days" Tag="30" GroupName="HistoryRange"
+                                     Style="{StaticResource FilterChip}" Checked="HistoryRange_Checked" />
+                        <RadioButton x:Name="History90" Content="90 days" Tag="90" GroupName="HistoryRange"
+                                     Style="{StaticResource FilterChip}" Checked="HistoryRange_Checked" />
+                        <RadioButton x:Name="HistoryAll" Content="All" Tag="all" GroupName="HistoryVerdict" Margin="24,0,0,4"
+                                     Style="{StaticResource FilterChip}" Checked="HistoryVerdict_Checked" />
+                        <RadioButton Content="Allowed" Tag="allowed" GroupName="HistoryVerdict"
+                                     Style="{StaticResource FilterChip}" Checked="HistoryVerdict_Checked" />
+                        <RadioButton Content="Blocked" Tag="blocked" GroupName="HistoryVerdict"
+                                     Style="{StaticResource FilterChip}" Checked="HistoryVerdict_Checked" />
+                    </WrapPanel>
+                    <TextBlock x:Name="HistoryCount" Grid.Column="1" Style="{StaticResource Muted}" FontSize="12"
+                               VerticalAlignment="Center" Margin="12,0,0,4" />
+                </Grid>
+
+                <Grid x:Name="HistoryBody" Grid.Row="3">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ListView x:Name="HistoryList" AutomationProperties.Name="Connection history" gw:Table.EmptyTitle="Nothing recorded here yet" gw:Table.EmptyText="Connections appear as programs make them. Another range or result may show more." gw:Table.LoadingText="Reading the history..."
+                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.VirtualizationMode="Recycling"
+                              SelectionChanged="HistorySelected">
+                        <ListView.Resources>
+                            <!-- Shortened with "...", as in the packet log. -->
+                            <Style TargetType="TextBlock">
+                                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                            </Style>
+                        </ListView.Resources>
+                        <ListView.View>
+                            <GridView>
+                                <GridViewColumn Header="LAST SEEN" Width="140" gw:Table.Min="80" gw:Table.SortBy="Last" DisplayMemberBinding="{Binding LastText}" />
+                                <GridViewColumn Header="APPLICATION" Width="210" gw:Table.Min="80" gw:Table.SortBy="App" DisplayMemberBinding="{Binding App}" />
+                                <GridViewColumn Header="SITE OR IP" Width="330" gw:Table.Min="90" gw:Table.SortBy="Site">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Site}" ToolTip="{Binding Site}" Style="{StaticResource DataCell}" />
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn Header="COUNTRY" Width="190" gw:Table.Min="70" gw:Table.SortBy="Country">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Image Width="20" Height="14" Margin="0,0,7,0" VerticalAlignment="Center" Stretch="Uniform"
+                                                       SnapsToDevicePixels="True" Source="{Binding Hit.Country, Converter={StaticResource CountryFlag}}" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Country}" VerticalAlignment="Center"
+                                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding Country}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn Header="RESULT" Width="110" gw:Table.SortBy="Action">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Border CornerRadius="6" Padding="10,3" HorizontalAlignment="Left" Background="{Binding ActionFill}">
+                                                <TextBlock Text="{Binding Action}" Foreground="{Binding ActionBrush}" FontSize="11.5" FontWeight="SemiBold" />
+                                            </Border>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn Header="TIMES" Width="90" gw:Table.Min="50" gw:Table.SortBy="Times">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding TimesText}" Style="{StaticResource DataCell}" />
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+
+                    <Border x:Name="HistoryInspector" Grid.Column="1" Width="340" Margin="12,0,0,0" Visibility="Collapsed"
+                            Style="{StaticResource Card}" Padding="0">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="18,16">
+                            <StackPanel>
+                                <TextBlock x:Name="HistoryApp" Style="{StaticResource H2}" TextWrapping="Wrap" />
+                                <TextBlock x:Name="HistorySite" Style="{StaticResource Muted}" FontSize="12" Margin="0,2,0,12" TextWrapping="Wrap" />
+                                <ItemsControl x:Name="HistoryDetails" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,5,0,0">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="82" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding Label}" Style="{StaticResource Muted}" FontSize="12" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12" TextWrapping="Wrap" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Border>
+                </Grid>
+
+                <!-- Off, locked, or not readable: one frame with the step that changes it
+                     (SPEC.md section 10). The table's own empty state has no button. -->
+                <Grid x:Name="HistoryState" Grid.Row="3" Visibility="Collapsed" VerticalAlignment="Top" Margin="0,2,0,0">
+                    <Rectangle RadiusX="12" RadiusY="12" StrokeThickness="1" StrokeDashArray="4 3" SnapsToDevicePixels="True"
+                               Stroke="{DynamicResource BorderBrush}" />
+                    <StackPanel HorizontalAlignment="Center" MaxWidth="400" Margin="16,44">
+                        <Path Width="34" Height="34" Stretch="Uniform" Opacity="0.35" HorizontalAlignment="Center" Fill="{x:Null}"
+                              Stroke="{DynamicResource TextTertiary}" StrokeThickness="1.7" StrokeLineJoin="Round" Data="{StaticResource IconHistory}" />
+                        <TextBlock x:Name="HistoryStateTitle" FontSize="16" FontWeight="SemiBold" Margin="0,14,0,0"
+                                   TextAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource TextPrimary}" />
+                        <TextBlock x:Name="HistoryStateText" FontSize="12.5" Margin="0,7,0,0" TextWrapping="Wrap"
+                                   TextAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource TextTertiary}" />
+                        <Button x:Name="HistoryStateButton" Content="Start recording" Style="{StaticResource PrimaryButton}" Height="34" Padding="18,0"
+                                Margin="0,18,0,0" HorizontalAlignment="Center" Click="HistoryStateButton_Click" />
+                    </StackPanel>
+                </Grid>
             </Grid>
 
             <!-- ========== Custom Rules ========== -->

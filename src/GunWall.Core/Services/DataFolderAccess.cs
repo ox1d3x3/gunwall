@@ -96,5 +96,20 @@ public static class DataFolderAccess
             f.SetAccessRuleProtection(isProtected: false, preserveInheritance: false);
             try { new FileInfo(file).SetAccessControl(f); } catch { }
         }
+        // The one folder that other users may not read (0.99.258).
+        string history = Path.Combine(dir, ConnectionHistory.FolderName);
+        if (Directory.Exists(history)) LockPrivate(history);
+    }
+
+    /// <summary>SYSTEM and administrators only, for a folder and all it holds.</summary>
+    public static void LockPrivate(string dir)
+    {
+        const InheritanceFlags both = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+        var ds = new DirectorySecurity();
+        ds.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        foreach (var who in new[] { WellKnownSidType.LocalSystemSid, WellKnownSidType.BuiltinAdministratorsSid })
+            ds.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(who, null), FileSystemRights.FullControl,
+                                                      both, PropagationFlags.None, AccessControlType.Allow));
+        new DirectoryInfo(dir).SetAccessControl(ds);
     }
 }

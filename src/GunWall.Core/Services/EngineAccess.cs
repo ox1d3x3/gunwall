@@ -33,6 +33,9 @@ public enum Access
     /// (0.99.218): a BLOCK rule on, or an ALLOW rule off, is stricter; a block rule
     /// off or an allow rule on is looser. An unknown key is looser.</summary>
     SystemRuleSwitch,
+    /// <summary>A read of what people did on this PC (0.99.258): only for the installed
+    /// GunWall window at this PC's screen, and unlocked while Protect settings is on.</summary>
+    Private,
     /// <summary>Never sent to the service: an object, an event or start-up
     /// work the window does for itself.</summary>
     Local,

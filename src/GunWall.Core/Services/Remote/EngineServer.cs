@@ -221,13 +221,15 @@ public sealed class EngineServer : IDisposable
                 case CallVerdict.Locked:
                     reply.Ok = false;
                     reply.ErrorKind = "locked";
-                    reply.Error = $"{m.Name} loosens protection - Protect settings is on, so it needs an administrator unlock";
+                    reply.Error = access == Access.Private
+                        ? "The history is locked - Protect settings is on, so it needs an administrator unlock"
+                        : $"{m.Name} loosens protection - Protect settings is on, so it needs an administrator unlock";
                     return reply;
                 case CallVerdict.Denied:
                     DiagnosticLog.Log($"Engine pipe: refused {m.Name} from process {caller.ProcessId} "
                                     + $"({(caller.Verified ? "GunWall.exe" : "not the installed GunWall.exe")}, "
                                     + $"{(caller.InConsoleSession ? "console session" : "not the console session")}).");
-                    return Deny(reply, $"{m.Name}: only the installed GunWall window at this PC's screen may change settings");
+                    return Deny(reply, $"{m.Name}: only the installed GunWall window at this PC's screen may {(access == Access.Private ? "read the history" : "change settings")}");
             }
 
             object? raw = OnEngine(() => m.Invoke(_engine, args));
@@ -250,7 +252,7 @@ public sealed class EngineServer : IDisposable
                 if (ps[i].IsOut)
                     reply.Outs.Add(EngineWire.ToElement(args[i], ps[i].ParameterType.GetElementType()!));
             reply.Ok = true;
-            if (entry.Access is not (Access.Read or Access.ReadProfile))
+            if (entry.Access is not (Access.Read or Access.ReadProfile or Access.Private))
             {
                 reply.State = Capture();
                 reply.StateSeq = Interlocked.Increment(ref _stateSeq);

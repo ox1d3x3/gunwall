@@ -1664,6 +1664,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
             changed++;
         }
 
+        if (HistoryRecording) { SetHistoryRecording(false); changed++; }   // what is recorded stays
         SaveStore();
         EventLog($"Settings reset: {changed} preference(s) returned to default. "
                + "Rules, filters and protection state were not touched.");
@@ -4438,6 +4439,24 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         _packetLog.Append(time, blocked ? "Blocked" : "Allowed", app, protocol, direction, remote, exePath);
     }
 
+    // ---------------------------------------------- connection history (0.99.258)
+    // Made only by the process that runs the engine: the window's read-only copy of the
+    // profile has no history of its own and may not open the folder.
+    private ConnectionHistory? _history;
+
+    public void StartHistory() => _history ??= new ConnectionHistory(_store.ProfileFolder,
+        ip => GeoIpActive ? _geo.Lookup(ip) : default);
+
+    public bool HistoryRecording => _history?.Recording ?? false;
+    public int HistoryDays => _history?.Days ?? 30;
+    public void SetHistoryRecording(bool on) => _history?.SetRecording(on);
+    public void SetHistoryDays(int days) => _history?.SetDays(days);
+    public System.Threading.Tasks.Task ClearHistoryAsync() => _history?.ClearAsync() ?? System.Threading.Tasks.Task.CompletedTask;
+    public System.Threading.Tasks.Task<HistoryResult> SearchHistoryAsync(HistoryQuery query) =>
+        _history?.SearchAsync(query) ?? System.Threading.Tasks.Task.FromResult(new HistoryResult());
+    public void RecordHistory(PacketVerdict p, string address, int port) => _history?.Record(p, address, port);
+    public string HistoryReport() => _history?.Report() ?? "History: not available in this process.";
+
     public string PacketLogPath => System.IO.Path.Combine(_store.ProfileFolder, "packets.csv");
 
     // ------------------------------------------------ notification options
@@ -5809,6 +5828,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
     public void Dispose()
     {
         _disposed = true;
+        _history?.Dispose();   // its last write, while locations can still be looked up
         foreach (var t in _tempTimers.Values) { try { t.Dispose(); } catch { } }
         _tempTimers.Clear();
         _snoozeTimer?.Dispose();

@@ -249,7 +249,12 @@ public sealed class DetectionHost : IDisposable
             var result = Detector.OnKernelEvent(
                 e.AppPath, e.RemoteAddress, e.RemotePort, e.Protocol, e.Dropped, DateTime.Now, direction);
             if (result.Packet is { } p)
-                _tally.Add(DateTime.Now, e.Dropped, p, e.RemoteAddress, direction == "Out" ? e.RemotePort : e.LocalPort);
+            {
+                // The other side's port of an incoming connection is random: no two would group.
+                int port = direction == "Out" ? e.RemotePort : e.LocalPort;
+                _tally.Add(DateTime.Now, e.Dropped, p, e.RemoteAddress, port);
+                _fw.RecordHistory(p, e.RemoteAddress, port);
+            }
             Detected?.Invoke(result, "kernel events");
         }, null);
     }

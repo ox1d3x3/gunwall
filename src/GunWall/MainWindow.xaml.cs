@@ -203,6 +203,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         ConnList.ItemsSource = _connections;
         ActivityList.ItemsSource = _activity;
         PacketsList.ItemsSource = _packets;
+        HistoryList.ItemsSource = _history;
         TrafficCountries.ItemsSource = _trafficCountries;
         TrafficApps.ItemsSource = _trafficApps;
         TrafficMapView.HoverMoved += TrafficMap_HoverMoved;
@@ -522,7 +523,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             StartUpdateCheckLoop();
             _ = OfferFirstRunDownloadsAsync();
 
-            AboutText.Text = $"GunWall v0.99.257 - free, open-source, no telemetry. " +
+            AboutText.Text = $"GunWall v0.99.258 - free, open-source, no telemetry. " +
                              $"Your profile is saved at: {_firewall.ProfileFolder}";
 
             // Try event-driven detection (kernel net events). If it starts, it
@@ -3078,6 +3079,175 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 "Clear the packets log?", "GunWall",
                 MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         _packets.Clear();
+    }
+
+    // ========================================== connection history (0.99.258)
+    private readonly RangeObservableCollection<HistoryRow> _history = new();
+    private System.Windows.Threading.DispatcherTimer? _historyTimer;
+    private int _historyAsk;              // the latest question; an older answer is dropped
+    private bool _historyFilling;         // the page's controls are being set, not used
+    private int _historyDays = 7, _historyStored;
+    private bool? _historyBlocked;
+    private bool _historyStart;           // what the button in the frame does
+
+    /// <summary>The page's controls from the engine, then the rows. Called when the page
+    /// opens and after every change; it does not refresh by itself.</summary>
+    private async void LoadHistory()
+    {
+        int ask = ++_historyAsk;
+        try
+        {
+            RefreshHistoryControls();
+            SyncTableQueries();
+            if (_history.Count == 0) GunWall.Controls.Table.SetPhase(HistoryList, GunWall.Controls.TablePhase.Loading);
+            var r = await _firewall.SearchHistoryAsync(new HistoryQuery(HistorySearch.Text,
+                DateTime.Today.AddDays(1 - _historyDays).ToUniversalTime(), _historyBlocked));
+            if (ask != _historyAsk || r.Replaced) return;
+            ShowHistory(r);
+        }
+        catch (Exception ex)
+        {
+            if (ask != _historyAsk) return;
+            bool locked = ex is Services.Remote.SettingsLockedException;
+            if (!locked) Services.DiagnosticLog.LogException("LoadHistory", ex);
+            ShowHistoryState(locked ? "The history is locked" : "The history could not be read",
+                locked ? "Protect settings is on, so reading it needs an administrator's approval." : ex.Message,
+                locked ? "Unlock" : "Try again", start: false);
+        }
+    }
+
+    private void RefreshHistoryControls()
+    {
+        _historyFilling = true;
+        try
+        {
+            int keep = _firewall.HistoryDays;
+            HistoryKeep.SelectedIndex = Array.IndexOf(ConnectionHistory.DayChoices, keep);
+            HistoryToggle.Content = _firewall.HistoryRecording ? "Stop recording" : "Start recording";
+            History30.Visibility = keep >= 30 ? Visibility.Visible : Visibility.Collapsed;
+            History90.Visibility = keep >= 90 ? Visibility.Visible : Visibility.Collapsed;
+            if (_historyDays > keep) _historyDays = 7;
+            (_historyDays switch { 1 => HistoryToday, 30 => History30, 90 => History90, _ => History7 }).IsChecked = true;
+            if (_historyBlocked == null) HistoryAll.IsChecked = true;
+        }
+        finally { _historyFilling = false; }
+    }
+
+    private void ShowHistory(HistoryResult r)
+    {
+        bool on = _firewall.HistoryRecording;
+        _historyStored = r.DaysStored;
+        _history.ReplaceAll(r.Rows.Select(hit => new HistoryRow(hit)));
+        GunWall.Controls.Table.SetPhase(HistoryList, GunWall.Controls.TablePhase.Ready);
+        if (!on && r.DaysStored == 0 && r.Total == 0)
+        {
+            ShowHistoryState("Connection history is off",
+                r.Problem.Length > 0 ? r.Problem
+                    : "Start it to see later what a program connected to and whether it was blocked. It stays on this PC and is deleted after " + _firewall.HistoryDays + " days.",
+                "Start recording", start: true);
+            return;
+        }
+        SetHistoryFrame(false);
+        HistoryStatus.Text = $"{(on ? "Recording" : "Not recording")}  \u00B7  {r.DaysStored:N0} {(r.DaysStored == 1 ? "day" : "days")}, {FormatBytes(r.Bytes)}";
+        HistoryWarning.Text = string.Join(" ", new[]
+        {
+            r.Problem,
+            on && !_firewall.ExperimentalEvents ? "Kernel event detection is off in Settings, so nothing new is recorded." : "",
+            r.LeftOut > 0 ? $"{r.LeftOut:N0} connections were left out: a size limit was reached, or the disk could not be written." : "",
+        }.Where(s => s.Length > 0));
+        HistoryWarning.Visibility = HistoryWarning.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        HistoryCount.Text = r.Total > r.Rows.Count ? $"{r.Rows.Count:N0} of {r.Total:N0} - search to narrow it down"
+                          : r.Total == 0 ? "" : $"{r.Total:N0} {(r.Total == 1 ? "result" : "results")}";
+    }
+
+    private void ShowHistoryState(string title, string text, string button, bool start)
+    {
+        _historyStart = start;
+        _history.Clear();   // locked: what was shown before goes as well
+        HistoryStateTitle.Text = title;
+        HistoryStateText.Text = text;
+        HistoryStateButton.Content = button;
+        SetHistoryFrame(true);
+    }
+
+    private void SetHistoryFrame(bool shown)
+    {
+        HistoryState.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        HistoryTools.Visibility = HistoryBar.Visibility = HistoryFilters.Visibility = HistoryBody.Visibility =
+            shown ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void HistoryStateButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_historyStart) HistoryToggle_Click(sender, e); else LoadHistory();
+    }
+
+    private void HistoryToggle_Click(object sender, RoutedEventArgs e) =>
+        ChangeHistory(() => _firewall.SetHistoryRecording(!_firewall.HistoryRecording));
+
+    private void ChangeHistory(Action change)
+    {
+        try { change(); }
+        catch (Services.Remote.SettingsLockedException) { }   // approval not given: nothing changed
+        catch (Exception ex) { ShowError(ex); }
+        LoadHistory();
+    }
+
+    private void HistoryKeep_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_historyFilling || HistoryKeep.SelectedIndex < 0) return;
+        int days = ConnectionHistory.DayChoices[HistoryKeep.SelectedIndex];
+        if (days < _historyStored && ThemedMessageBox.Show(
+                $"Everything older than {days} days is deleted now. This cannot be undone.", "Keep history for",
+                MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) { RefreshHistoryControls(); return; }
+        ChangeHistory(() => _firewall.SetHistoryDays(days));
+    }
+
+    private void HistoryRange_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_historyFilling || sender is not RadioButton { Tag: string days }) return;
+        _historyDays = int.Parse(days);
+        LoadHistory();
+    }
+
+    private void HistoryVerdict_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_historyFilling || sender is not RadioButton { Tag: string verdict }) return;
+        _historyBlocked = verdict == "all" ? null : verdict == "blocked";
+        LoadHistory();
+    }
+
+    private void HistorySearch_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_historyTimer == null)
+        {
+            _historyTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+            _historyTimer.Tick += (_, _) => { _historyTimer.Stop(); LoadHistory(); };
+        }
+        _historyTimer.Stop();
+        _historyTimer.Start();
+    }
+
+    /// <summary>Always asks, whatever "Confirm before clearing" says: these rows exist
+    /// nowhere else.</summary>
+    private async void HistoryClear_Click(object sender, RoutedEventArgs e)
+    {
+        if (ThemedMessageBox.Show("Delete the whole connection history? This cannot be undone.", "Clear history",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        try { await _firewall.ClearHistoryAsync(); }
+        catch (Services.Remote.SettingsLockedException) { }
+        catch (Exception ex) { ShowError(ex); }
+        LoadHistory();
+    }
+
+    private void HistorySelected(object sender, SelectionChangedEventArgs e)
+    {
+        var row = HistoryList.SelectedItem as HistoryRow;
+        HistoryInspector.Visibility = row == null ? Visibility.Collapsed : Visibility.Visible;
+        if (row == null) return;
+        HistoryApp.Text = row.App;
+        HistorySite.Text = row.Site;
+        HistoryDetails.ItemsSource = row.Details();
     }
 
     // ================================================================ custom rules
@@ -5754,7 +5924,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
         foreach (var (label, target) in new (string, RadioButton)[]
         {
-            ("Overview", NavDashboard), ("Activity", NavActivity), ("Packet log", NavPackets),
+            ("Overview", NavDashboard), ("Activity", NavActivity), ("Packet log", NavPackets), ("History", NavHistory),
             ("Connections", NavConnections), ("Traffic", NavTraffic), ("Alerts", NavAlerts),
             ("Applications", NavFirewall), ("Rules", NavRules), ("Security", NavSecurity),
             ("DNS resolver", NavDns), ("Windows services", NavServices),
@@ -5912,6 +6082,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         PanelServices.Visibility = tag == "Services" ? Visibility.Visible : Visibility.Collapsed;
         PanelNetwork.Visibility = tag == "Network" ? Visibility.Visible : Visibility.Collapsed;
         PanelPackets.Visibility = tag == "Packets" ? Visibility.Visible : Visibility.Collapsed;
+        PanelHistory.Visibility = tag == "History" ? Visibility.Visible : Visibility.Collapsed;
         PanelRules.Visibility = tag == "Rules" ? Visibility.Visible : Visibility.Collapsed;
         PanelSecurity.Visibility = tag == "Security" ? Visibility.Visible : Visibility.Collapsed;
         PanelActivity.Visibility = tag == "Activity" ? Visibility.Visible : Visibility.Collapsed;
@@ -5922,6 +6093,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (tag == "Firewall") RebuildAppsList();
         if (tag == "Connections") RebuildConnList();
         if (tag == "Traffic") RefreshTraffic();
+        if (tag == "History") LoadHistory();
         if (tag == "Dns") UpdateDnsUi();
         // Written once at startup, before the GeoIP tables finish loading in the
         // background, so it said "not downloaded yet" beside a loaded database
@@ -5947,7 +6119,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     /// <summary>The sidebar's order, for which way a page arrives (0.99.241): from
     /// below when moving down the list, from above when moving up.</summary>
     private static readonly string[] NavOrder =
-        { "Dashboard", "Activity", "Packets", "Connections", "Traffic", "Alerts", "Firewall",
+        { "Dashboard", "Activity", "Packets", "History", "Connections", "Traffic", "Alerts", "Firewall",
           "Rules", "Security", "Dns", "Services", "Network", "Settings" };
     private int _navIndex = -1;
 
@@ -6190,7 +6362,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     // Packets fourth (0.99.245): the 0.99.244 bundle's slow first visit was Packets.
     private static readonly string[] WarmOrder =
         { "Firewall", "Traffic", "Connections", "Packets", "Activity", "Settings", "Rules",
-          "Security", "Alerts", "Dns", "Services", "Network", "Dashboard" };
+          "Security", "Alerts", "Dns", "Services", "Network", "History", "Dashboard" };
     private readonly HashSet<string> _pagesShown = new(StringComparer.Ordinal);
     private int _warmIndex;
     private System.Windows.Threading.DispatcherTimer? _warmTimer;
@@ -6212,7 +6384,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         "Dashboard" => PanelDashboard, "Firewall" => PanelFirewall, "Connections" => PanelConnections,
         "Traffic" => PanelTraffic, "Dns" => PanelDns, "Alerts" => PanelAlerts, "Packets" => PanelPackets,
         "Rules" => PanelRules, "Services" => PanelServices, "Network" => PanelNetwork,
-        "Security" => PanelSecurity, "Activity" => PanelActivity, "Settings" => PanelSettings,
+        "History" => PanelHistory, "Security" => PanelSecurity, "Activity" => PanelActivity, "Settings" => PanelSettings,
         _ => null,
     };
 
@@ -6838,6 +7010,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             SetQ(AppsList, AppSearch);
             SetQ(ConnList, ConnSearch);
             SetQ(PacketsList, PacketsSearch);
+            SetQ(HistoryList, HistorySearch);
             SetQ(ServicesList, SystemSearch);
         }
         catch (Exception ex) { SampleStepError("table query", ex); }
@@ -6917,7 +7090,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var answer = ThemedMessageBox.Show(
             "Put every preference back to its default?\n\n"
             + "Theme, colours, font, interface scale, alert categories, popup timeout, "
-            + "logging and DNS options will be reset.\n\n"
+            + "logging and DNS options will be reset. Connection history stops recording; "
+            + "what it holds is kept.\n\n"
             + "Your application rules, custom rules and blocklists are KEPT, and "
             + "filtering is not touched.",
             "GunWall", MessageBoxButton.YesNo, MessageBoxImage.Question);
@@ -7219,7 +7393,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             $"Service attribution: {Services.ServiceAttributionService.HostingProcessCount} host process(es), " +
             $"{Services.ServiceAttributionService.MappedServiceCount} service(s) mapped, " +
             $"lastError=[{Services.ServiceAttributionService.LastError}]");
-        if (!Remote) Services.DiagnosticLog.Log(_detection.EventReport);   // the service reports its own
+        if (!Remote) Services.DiagnosticLog.Log(_detection.EventReport + " " + _engineLocal.HistoryReport());   // the service reports its own
         var skips = Services.Wfp.WfpEngine.SkippedFilterReasons();
         Services.DiagnosticLog.Log(skips.Length == 0
             ? "WFP optional filters: none skipped (all requested layers accepted)"

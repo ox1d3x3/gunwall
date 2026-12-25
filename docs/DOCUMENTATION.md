@@ -517,6 +517,28 @@ without a rule for the program, the reason says so rather than claiming GunWall 
 **Direction** is *Out* or *In*, and — when it cannot be told, as for most UDP on a fixed port.
 Allowed connections within this PC (loopback) are not listed.
 
+**History** — what each program connected to over the last days, and whether it was
+blocked. It is off until you press **Start recording**; from then on connections are
+recorded also while GunWall's window is closed.
+
+- One row is one program and one site (or address) with one result, over the chosen range:
+  **Today**, **7 days**, **30 days** or **90 days**. **TIMES** counts the connections. The
+  latest 500 rows are shown; search to narrow them down.
+- Search matches the program, site, address, country and network. Select a row for the port,
+  direction, network, first and last time, reason and file.
+- **Keep for** 7, 30 or 90 days; older days are deleted. At most 100 MB is kept, the oldest
+  day going first, and 25 MB a day. The page says when something was left out.
+- **Clear history** deletes everything. **Stop recording** keeps what is there.
+- It is stored in `C:\ProgramData\GunWall\history`, which only Windows and administrators can
+  open, and never goes into a diagnostics export, a profile or a backup. Anyone who can open
+  GunWall at this PC's screen can read it, including what other Windows users' programs did;
+  with **Protect settings** on, that needs an administrator's approval.
+- A program with its own encrypted DNS shows addresses instead of names, and when several
+  sites share one address the name can be the wrong one of them.
+- Connections within this PC, multicast and broadcast are not recorded. Recording needs
+  **kernel event detection** (Settings, on by default). Without the background service it
+  records only while GunWall runs.
+
 **Connections** — live sockets with process, protocol, local and remote addresses,
 country and network operator. Select a row for a detail panel showing the rule that
 applied. Where an address has no country, the Location column says why — *This PC
@@ -628,7 +650,7 @@ notifications.
 | App icon size | Small, Medium (default) or Large icons in the Applications list |
 | **Run GunWall when Windows starts** | **Recommended** — without it, nothing can prompt after a reboot |
 | **Keep protection running when GunWall is closed (background service)** | On by default in the installed version (since 0.99.205); untick it to turn it off, and later installs keep it off. A Windows service runs protection whenever the window is not open — after you exit, after sign-out, and from boot, before anyone signs in. It enforces everything the window does: your rules, direct-connection and blocked-domain blocks, access rules and the tamper watch. Programs needing a decision wait for the window and stay blocked meanwhile in Zero Trust. Below it, **This window uses the background service** (on by default since 0.99.224) keeps the firewall in the service while the window is open too, so protection never changes hands when you open or close GunWall; the window asks the service for everything. Untick it to have the window run the firewall itself (from the next start); GunWall then asks for administrator approval each time it opens. If the service is stopped, a banner at the top of the window says so, with **Start it** (one administrator approval). Needs the installed version with the background service on |
-| **Protect settings** | Off by default. GunWall opens without administrator rights; with this on, any change that makes protection looser — allowing an app, turning protection off, pausing, removing a rule or a block, importing a profile — first asks Windows for administrator approval, once, and then allows such changes for 5 minutes or until you close GunWall (**Lock now** ends it sooner). Changes that make protection stricter never ask. Turning it off asks too. Applies while the window uses the background service |
+| **Protect settings** | Off by default. GunWall opens without administrator rights; with this on, any change that makes protection looser — allowing an app, turning protection off, pausing, removing a rule or a block, importing a profile — first asks Windows for administrator approval, once, and then allows such changes for 5 minutes or until you close GunWall (**Lock now** ends it sooner). Reading the connection history asks as well. Changes that make protection stricter never ask. Turning it off asks too. Applies while the window uses the background service |
 | Send firewall events to the Windows Event Log | For central log collection |
 | Play a sound on notification popups | |
 | Show a tray notification when a new app is detected | |
@@ -718,8 +740,8 @@ again.
 - **Remove all GunWall filtering** — removes every filter and clears your rules,
   blocklists and app decisions, which also turns protection off. Your settings,
   notes, colours, saved profiles, VirusTotal key and custom blocklist path are kept
-- **Reset settings to defaults** — preferences only; **your rules and blocklists
-  are kept**
+- **Reset settings to defaults** — preferences only, and history recording stops; **your rules, blocklists
+  and recorded history are kept**
 
 ---
 
@@ -866,7 +888,8 @@ filters permitting GunWall's own executable, and are expected.
 
 The uninstaller **removes all kernel filtering first**, checks that it succeeded,
 and stops and warns you if it did not. It then asks whether to delete your saved
-rules — answer **No** to keep them for a future reinstall.
+rules — answer **No** to keep them for a future reinstall. The connection history is
+deleted either way.
 
 ### If you are running portable
 

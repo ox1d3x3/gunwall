@@ -14,6 +14,7 @@ public static class EngineStartup
         fw.ReconcileTempBlocks();     // re-arm or expire timed blocks after a restart
         if (launchBackup) fw.AutoBackupIfEnabled();     // snapshot the profile on launch (if enabled)
         fw.MigrateLegacyBlocklists(); // move v0.24 IP-filter blocklists to the hosts model
+        fw.StartHistory();            // records only if the user started it (0.99.258)
     }
 
     /// <summary>The background part: orphans removed, filtering restored after a

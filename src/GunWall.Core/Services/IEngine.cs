@@ -70,6 +70,15 @@ public interface IEngine
     [EngineAccess(Access.Loosen)] void ClearBlocklist();
     [EngineAccess(Access.Loosen)] int ClearDomainReactiveBlocks();
     [EngineAccess(Access.Loosen)] void ClearEntityReactiveBlocks();
+    /// <summary>Deletes the connection history (0.99.258).</summary>
+    [EngineAccess(Access.Loosen)] System.Threading.Tasks.Task ClearHistoryAsync();
+    [EngineAccess(Access.Read)] bool HistoryRecording { get; }
+    [EngineAccess(Access.Read)] int HistoryDays { get; }
+    [EngineAccess(Access.Loosen)] void SetHistoryRecording(bool on);
+    [EngineAccess(Access.Loosen)] void SetHistoryDays(int days);
+    /// <summary>What programs connected to. A method, never a property: the service answers
+    /// a property to anyone the pipe lets in.</summary>
+    [EngineAccess(Access.Private)] System.Threading.Tasks.Task<HistoryResult> SearchHistoryAsync(HistoryQuery query);
     [EngineAccess(Access.Preference)] void ClearReviewWindowPending(string why);
     [EngineAccess(Access.Preference)] void ClearStalePendingUpdate();
     [EngineAccess(Access.Loosen)] void ClearStore();

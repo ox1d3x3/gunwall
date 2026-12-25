@@ -225,6 +225,7 @@ public sealed class ServiceEngineSession : IEngineSession
                     + $"(setting {(_fw?.ExperimentalEvents == true ? "on" : "off")}{(_detection?.EventsRecovered == true ? ", switched off after repeated crashes" : "")}), "
                     + $"detect errors {_detection?.DetectErrors ?? 0}, tamper watch {(_fw?.TamperWatchEnabled == true ? "on" : "off")}.");
         if (_detection != null) sb.AppendLine(_detection.EventReport);
+        if (_fw != null) sb.AppendLine(_fw.HistoryReport());
         sb.AppendLine(_dnsObserver == null
             ? $"Service DNS watching: off (setting {(_fw?.DnsObserveSystemLookups == true ? "on" : "off")})."
             : $"Service DNS watching: {(_dnsObserver.SessionActive ? "active" : "NOT active")}, {_dnsObserver.EventsSeen:N0} events, "

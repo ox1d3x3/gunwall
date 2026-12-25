@@ -33,7 +33,7 @@ GunWall remains **WPF / .NET 10, single elevated portable EXE, one NuGet depende
 
 **App trust** — **Authenticode signature verification** (valid / unsigned / invalid via WinVerifyTrust) · SHA-256 tamper detection · VirusTotal hash lookup · verified-publisher column and colored signature in alerts.
 
-**Visibility** — connection inspector (TCP+UDP, IPv4+IPv6) with close / block / terminate · live Packet log (+CSV) · throughput graph · activity feed · LAN network scanner · reverse-DNS host resolution.
+**Visibility** — connection inspector (TCP+UDP, IPv4+IPv6) with close / block / terminate · live Packet log (+CSV) · searchable connection history (off by default) · throughput graph · activity feed · LAN network scanner · reverse-DNS host resolution.
 
 **Management & UI** — profiles (import/export) · versioned backups (auto + manual) · Windows Firewall status/on-off/import · diagnostics export · run-at-startup (UAC-skipping scheduled task) · start-minimized · close-to-tray with active-firewall exit warning · configurable alerts (timeout, default action, sound, tray, snooze) · light/dark theme · search bar · always-on-top · update checker.
 

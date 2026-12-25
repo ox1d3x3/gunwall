@@ -87,6 +87,7 @@ connection was allowed or blocked.
 - Data usage per application, measured by the kernel
 - A world map of destinations
 - A packet log with the reason for each verdict, including blocks made by other software
+- A searchable history of what each program connected to, kept on this PC only and off until you start it
 - A network scanner that names devices (mDNS / Bonjour names such as *Living Room TV*, host names, manufacturer, likely operating system) and lets you add your own notes
 - A traffic breakdown by application, host, protocol and country
 

@@ -47,6 +47,57 @@ public sealed class PacketLogEntry
             Blocked ? "BlockText" : "AllowText");
 }
 
+/// <summary>One line of the History page's detail panel.</summary>
+public sealed record HistoryDetail(string Label, string Value);
+
+/// <summary>One row of the History page (0.99.258): a program and a site over the chosen range.</summary>
+public sealed class HistoryRow
+{
+    public HistoryRow(GunWall.Services.HistoryHit hit) => Hit = hit;
+
+    public GunWall.Services.HistoryHit Hit { get; }
+    public DateTime Last => Hit.LastUtc;
+    public string LastText => When(Hit.LastUtc);
+    public string App => Hit.App.Length > 0 ? Hit.App : "(unknown)";
+    public string Site => Hit.Site.Length > 0 ? Hit.Site : Hit.Addresses.FirstOrDefault() ?? "";
+    public string Country => Hit.Country.Length > 0 ? GunWall.Services.GeoData.CountryName(Hit.Country)
+                           : GunWall.Services.GeoIpService.DescribeUnplaced(Hit.Addresses.FirstOrDefault() ?? "");
+    public long Times => Hit.Count;
+    public string TimesText => Hit.Count.ToString("N0");
+    public string Action => Hit.Blocked ? "Blocked" : "Allowed";
+    public System.Windows.Media.Brush ActionFill =>
+        (System.Windows.Media.Brush)System.Windows.Application.Current.FindResource(Hit.Blocked ? "BlockFill" : "AllowFill");
+    public System.Windows.Media.Brush ActionBrush =>
+        (System.Windows.Media.Brush)System.Windows.Application.Current.FindResource(Hit.Blocked ? "BlockText" : "AllowText");
+
+    private static string When(DateTime utc)
+    {
+        var t = utc.ToLocalTime();
+        return t.Date == DateTime.Today ? $"Today {t:HH:mm}"
+             : t.Date == DateTime.Today.AddDays(-1) ? $"Yesterday {t:HH:mm}"
+             : $"{t:d MMM} {t:HH:mm}";
+    }
+
+    /// <summary>The detail panel. Port, network and reason are those of the latest connection.</summary>
+    public List<HistoryDetail> Details()
+    {
+        string port = Hit.Port == 0 ? Hit.Protocol : $"port {Hit.Port} ({Hit.Protocol})";
+        var rows = new List<HistoryDetail>();
+        void Add(string label, string value) { if (value.Length > 0) rows.Add(new(label, value)); }
+        Add("Result", Action);
+        Add("Why", Hit.Reason);
+        Add("Times", TimesText);
+        Add("First", When(Hit.FirstUtc));
+        Add("Last", LastText);
+        Add("Direction", Hit.Direction switch { "Out" => $"Outgoing, {port}", "In" => $"Incoming, {port} of this PC", _ => $"Not known, {port}" });
+        Add("Country", Country);
+        Add("Network", Hit.Network);
+        Add(Hit.Addresses.Count == GunWall.Services.ConnectionHistory.MaxAddresses ? "Latest IPs" : "Address", string.Join("\n", Hit.Addresses));
+        Add("File", Hit.Path);
+        return rows;
+    }
+}
+
 /// <summary>
 /// One row of the dashboard's top-talkers list.
 ///

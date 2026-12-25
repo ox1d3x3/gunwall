@@ -374,6 +374,13 @@ begin
     Exec(ExpandConstant('{sys}\icacls.exe'), '"' + ExpandConstant(ProfileDir) + '\*" /reset /T /C /Q',
          '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 
+    { The connection history is the one folder other users may not read, and the
+      reset above opened it (0.99.258). }
+    if DirExists(ExpandConstant(ProfileDir) + '\history') then
+      Exec(ExpandConstant('{sys}\icacls.exe'), '"' + ExpandConstant(ProfileDir) + '\history" /inheritance:r '
+           + '/grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F /C /Q',
+           '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+
     { Started after the folder's permissions are set, so nothing it creates is
       made under the old ones. Started when it was running before, or when it is
       on by default: from here until the window first opens, protection runs. }
@@ -481,6 +488,9 @@ begin
       silently would leave data behind on a machine someone believes is clean.
       Defaults to KEEPING it, because a reinstall then restores their rules. }
     Dir := ExpandConstant(ProfileDir);
+    { Always, also when the rules are kept: nothing would be left to delete the
+      history when its days are over. }
+    DelTree(Dir + '\history', True, True, True);
     if DirExists(Dir) then
       if MsgBox('Also delete GunWall''s saved rules and settings?'#13#10#13#10
                 + Dir + #13#10#13#10
