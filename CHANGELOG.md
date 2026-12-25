@@ -15,6 +15,19 @@ All notable changes to GunWall are recorded here. Format follows
 
 ---
 
+## [0.99.262] — 2026-12-25
+
+### Added
+- **Home and public networks** (Security page, off by default). A network is public until it is
+  marked as home: nobody on it can connect to this PC, and Windows file sharing and the search
+  for devices and names are off there, also for allowed programs. Everything else works as
+  before. A home is recognised by its router, not by its name. A new network is reported once,
+  with an *It's home* button; the Overview shows the state. The rules are per network adapter
+  and, with the background service, follow the network while the window is closed.
+- The security check has a line for public networks.
+
+---
+
 ## [0.99.261] — 2026-12-25
 
 ### Added

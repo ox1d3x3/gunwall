@@ -21,15 +21,24 @@ public interface IUpkeepPolicy
     bool AddAccessReactiveBlock(string exePath, string remoteIp);
     /// <summary>Programs that just sent far more than they normally do (0.99.261).</summary>
     List<UpkeepNotice> WatchUploads(Dictionary<int, (string Name, string Path)> procs, long nowMs);
+    /// <summary>Networks met for the first time (0.99.262).</summary>
+    List<UpkeepNotice> WatchNetworks(long nowMs);
 }
 
 /// <summary>Something the user should be told. The window shows it as a
 /// notification; the background service writes it to the log.</summary>
 /// <param name="Program">The program to show, for a notice that also comes up in the corner
 /// (0.99.261); "" for one that is only listed on Alerts.</param>
+/// <param name="Network">The new network it is about (0.99.262), or "".</param>
 /// <param name="Utc">When it happened, for a notice that may reach the window later.</param>
 public sealed record UpkeepNotice(string Level, string Title, string Body, string Category = "security",
-                                  string Program = "", DateTime? Utc = null);
+                                  string Program = "", DateTime? Utc = null, string Network = "")
+{
+    /// <summary>Also comes up in the corner, and waits for the window when none is open.</summary>
+    public bool InCorner => Program.Length > 0 || Network.Length > 0;
+    /// <summary>For the log, which is part of a diagnostics export: no network names.</summary>
+    public string LogText => Network.Length > 0 ? $"New network, public until marked as home ({Network})." : $"{Title} - {Body}";
+}
 
 /// <summary>
 /// The enforcement that runs on live connections, beside the approval prompts
@@ -127,6 +136,7 @@ public sealed class EngineUpkeep
         TamperWatchTick(nowMs, notices);
         EnforceAccessPolicies(conns, procs, notices);
         notices.AddRange(_fw.WatchUploads(procs, nowMs));
+        notices.AddRange(_fw.WatchNetworks(nowMs));
         return notices;
     }
 

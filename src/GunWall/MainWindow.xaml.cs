@@ -525,7 +525,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             StartUpdateCheckLoop();
             _ = OfferFirstRunDownloadsAsync();
 
-            AboutText.Text = $"GunWall v0.99.261 - free, open-source, no telemetry. " +
+            AboutText.Text = $"GunWall v0.99.262 - free, open-source, no telemetry. " +
                              $"Your profile is saved at: {_firewall.ProfileFolder}";
 
             // Try event-driven detection (kernel net events). If it starts, it
@@ -1267,6 +1267,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             else ExpireReviewWindow();
         }
         catch (Exception ex) { SampleStepError("EngineUpkeep", ex); }
+        try { ShowNetworkLine(); } catch (Exception ex) { SampleStepError("ShowNetworkLine", ex); }
         try { RecordActivity(snap.Conns); } catch (Exception ex) { SampleStepError("RecordActivity", ex); }
         try
         {
@@ -2126,7 +2127,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     // ===================================================== notification center (§13)
     /// <summary>Record a notable event in the Alerts page and bump the sidebar
     /// badge when the page isn't open. Safe to call from any UI-thread path.</summary>
-    private void Notify(string kind, string title, string detail, string cat = "general", DateTime? utc = null)
+    private void Notify(string kind, string title, string detail, string cat = "general", DateTime? utc = null, string network = "")
     {
         // Categories the user silenced in Settings never reach the Alerts page.
         // The list comes from the service in service mode: with the service gone
@@ -2138,7 +2139,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         try
         {
             if (AlertsList == null) return;
-            _notifications.Insert(0, new AppNotification { Kind = kind, Title = title, Detail = detail, Time = utc?.ToLocalTime() ?? DateTime.Now });
+            _notifications.Insert(0, new AppNotification { Kind = kind, Title = title, Detail = detail, Time = utc?.ToLocalTime() ?? DateTime.Now, Network = network });
             while (_notifications.Count > MaxNotifications)
                 _notifications.RemoveAt(_notifications.Count - 1);
             if (!_alertsVisible) _unreadNotifications++;
@@ -2147,22 +2148,29 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         catch { /* notifications must never break the caller */ }
     }
 
-    /// <summary>What the enforcement wants the user told. One about a program also comes up
-    /// in the corner (0.99.261), except over a full-screen app when popups wait for that.</summary>
+    /// <summary>What the enforcement wants the user told. One about a program or a new network
+    /// also comes up in the corner (0.99.261), except over a full-screen app when popups wait for that.</summary>
     private void ShowNotice(UpkeepNotice n)
     {
-        Notify(n.Level, n.Title, n.Body, n.Category, n.Utc);
-        if (n.Program.Length == 0) return;
+        Notify(n.Level, n.Title, n.Body, n.Category, n.Utc, n.Network);
+        if (!n.InCorner) return;
         try
         {
             if (_firewall.FullscreenSilent && Services.FullscreenDetector.IsFullscreenAppActive()) return;
-            ToastWindow.Show(n.Title, n.Body, n.Level, onClick: () => OpenAt("Alerts"),
-                             actionText: "Show", onAction: () => RevealApp(n.Program));
+            if (n.Network.Length > 0)
+                ToastWindow.Show(ShortNetwork(n.Title), n.Body, n.Level, onClick: () => OpenAt("Security"),
+                                 actionText: "It's home", onAction: () => MakeHome(n.Network));
+            else
+                ToastWindow.Show(n.Title, n.Body, n.Level, onClick: () => OpenAt("Alerts"),
+                                 actionText: "Show", onAction: () => RevealApp(n.Program));
         }
         catch (Exception ex) { Services.DiagnosticLog.LogException("ShowNotice", ex); }
     }
 
-    /// <summary>Upload alerts the background service raised while no window was open.</summary>
+    /// <summary>Two lines in the notice; Alerts and the card have the whole name.</summary>
+    internal static string ShortNetwork(string title) => title.Length > 28 ? title[..27].TrimEnd() + "\u2026" : title;
+
+    /// <summary>Notices the background service raised while no window was open.</summary>
     private void ShowHeldNotices()
     {
         if (!Remote) return;
@@ -6146,6 +6154,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (tag == "Rules") BuildSystemRulesUi();
         if (tag == "Security") { BuildBlocklistCatUi(); RefreshDnsCombo(); ShowSecurityFine(false); SaySecurity(""); }
         if (tag is "Security" or "Dashboard") RefreshSecurityCheck();
+        if (tag == "Security") LoadNetworks();
         if (tag == "Settings") { RefreshProfilesCombo(); RefreshProfileCombo(); RefreshBackupsCombo(); RefreshWinFwStatus(); }
 
         if (tag == "Dashboard") RedrawGraph();
@@ -9989,6 +9998,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 NewerVersion = newer,
                 UsesService = Remote,
                 ProtectSettings = Engine(() => _firewall.ProtectSettings),
+                NetworkModes = Engine(() => _firewall.NetworkModesEnabled),
             };
             f = await Task.Run(() => f with
             {
@@ -10053,7 +10063,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private async void SecurityFix_Click(object sender, RoutedEventArgs e)
     {
         // One at a time: a refresh meanwhile draws the button again, enabled.
-        if (_securityFixing || sender is not Button { Tag: string key } button) return;
+        if (_securityFixing || e.OriginalSource is not Button { Tag: string key } button) return;
         _securityFixing = true;
         button.IsEnabled = false;
         SaySecurity("");
@@ -10100,12 +10110,90 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                     _firewall.SetProtectSettings(true);
                     RefreshProtectSettingsUi();
                     break;
+                case "networks":
+                    _firewall.SetNetworkModes(true);
+                    LoadNetworks();
+                    break;
             }
         }
         catch (Exception ex) { ShowError(ex); }
         finally { _securityFixing = false; button.IsEnabled = true; }
         Services.DiagnosticLog.Log($"Security check: button of \"{key}\" pressed. {SecurityNote.Text}".TrimEnd());
         RefreshSecurityCheck();
+    }
+
+    // ---------------------------------------------- home and public networks (0.99.262)
+    private (string Summary, int Changes) _networkShown = ("", 0);
+
+    /// <summary>The Overview's line, with every snapshot: the engine sends its summary along.
+    /// The card is asked for again only when that changed.</summary>
+    private void ShowNetworkLine()
+    {
+        if (_serviceLost) return;
+        string now = _firewall.NetworkSummary;
+        var shown = (now, _firewall.NetworkChanges);
+        if (shown == _networkShown) return;
+        _networkShown = shown;
+        MetaNetwork.Text = now;
+        MetaNetwork.ToolTip = now;
+        MetaNetworkLabel.Visibility = MetaNetwork.Visibility = now.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        LoadNetworks();
+    }
+
+    private void LoadNetworks()
+    {
+        if (PanelSecurity?.Visibility != Visibility.Visible || !_engineReady || _serviceLost) return;
+        try { ShowNetworks(_firewall.GetNetworks(), _firewall.NetworkModesEnabled); }
+        catch (Exception ex) { Services.DiagnosticLog.LogException("LoadNetworks", ex); }
+    }
+
+    private void ShowNetworks(NetworkView view, bool on)
+    {
+        NetworksList.ItemsSource = NetworkModes.Lines(view);
+        NetworksNote.Text = view.Note;
+        NetworksNote.Visibility = view.Note.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        NetworksToggle.Content = on ? "Turn off" : "Turn on";
+        NetworksToggle.Tag = !on;
+        System.Windows.Automation.AutomationProperties.SetName(NetworksToggle, $"Home and public networks: turn {(on ? "off" : "on")}");
+    }
+
+    private bool ChangeNetworks(Action change)
+    {
+        bool done = false;
+        try { if (RequireEngine()) { change(); done = true; } }
+        catch (Services.Remote.SettingsLockedException) { }   // approval not given: nothing changed
+        catch (Exception ex) { ShowError(ex); }
+        LoadNetworks();
+        return done;
+    }
+
+    private void NetworksToggle_Click(object sender, RoutedEventArgs e)
+    {
+        // What the button said, not the opposite of now.
+        ChangeNetworks(() => _firewall.SetNetworkModes(NetworksToggle.Tag is not false));
+        RefreshSecurityCheck();
+    }
+
+    private void Network_Click(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource is not Button { Tag: string key }) return;
+        string id = key[(key.IndexOf(':') + 1)..];
+        if (key.StartsWith("home:", StringComparison.Ordinal)) MakeHome(id);
+        else ChangeNetworks(() => _firewall.MakeNetworkPublic(id));
+    }
+
+    private void AlertHome_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string id }) MakeHome(id);
+    }
+
+    private void MakeHome(string id)
+    {
+        if (!ChangeNetworks(() => _firewall.MakeNetworkHome(id))) return;
+        // Answered: its button goes from Alerts.
+        for (int i = 0; i < _notifications.Count; i++)
+            if (_notifications[i] is { } n && n.Network == id)
+                _notifications[i] = new AppNotification { Kind = n.Kind, Title = n.Title, Detail = "Marked as home.", Time = n.Time };
     }
 
     /// <summary>Settings shows what the card saved, without counting it as a change to
@@ -10233,6 +10321,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         catch (Exception ex) { Services.DiagnosticLog.LogException("OnProtectionChanged", ex); }
         _filtersCounted = null;   // of the state before
         RefreshSecurityCheck();
+        LoadNetworks();
     }
 
     private void SyncFirewallToggle()

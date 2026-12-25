@@ -538,5 +538,7 @@ public sealed class AppNotification
     public string Title { get; set; } = "";
     public string Detail { get; set; } = "";
     public string TimeText => Time.ToString("HH:mm:ss");
+    /// <summary>A new network that can still be marked as home (0.99.262), or "".</summary>
+    public string Network { get; init; } = "";
 }
 

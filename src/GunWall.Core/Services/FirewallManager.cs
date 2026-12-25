@@ -2408,6 +2408,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         foreach (var id in _data.LockdownFilterIds) yield return id;
         foreach (var id in _data.BlocklistFilterIds) yield return id;
         foreach (var id in _data.EntityReactiveFilters) yield return id;
+        foreach (var id in _data.NetworkFilterIds) yield return id;
         foreach (var r in _data.Rules)
             foreach (var id in r.FilterIds) yield return id;
         // Custom rules were missing here, so a restart that cleared them went
@@ -3470,6 +3471,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         + _data.StrictFilterIds.Count
         + _data.LockdownFilterIds.Count
         + _data.SelfFilterIds.Count
+        + _data.NetworkFilterIds.Count
         + _data.ScopeFilters.Values.Sum(v => v.Count);
 
     private static string ScopeKey(string exePath, string scope) => exePath.ToLowerInvariant() + "|" + scope;
@@ -3579,6 +3581,8 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         }
         _data.BlocklistFilterIds = blocklist;
         made += blocklist.Count;
+        _data.NetworkFilterIds = NewNetworkFilters();
+        made += _data.NetworkFilterIds.Count;
         return made;
     }
 
@@ -4545,6 +4549,166 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         : $"Upload alerts: above {_data.UploadAlertMB} MB in one hour, meter {(_byteMeter?.SessionActive == true ? "active" : $"NOT active [{_byteMeter?.LastError}]")}, "
           + $"{_byteMeter?.EventsTotal ?? 0:N0} events, {_byteMeter?.ParseFailures ?? 0} parse failures. {_uploads?.Report(DateTime.UtcNow)}";
 
+    // ----------------------------------------- home and public networks (0.99.262)
+    private const long WokeAfterMs = 20_000, NetworkRetryMs = 60_000;
+    private NetworkModes _modes = new();
+    private NetworkProbe? _probe;
+    /// <summary>The adapters to close. Null until they were looked at.</summary>
+    private HashSet<ulong>? _closed;
+    private readonly List<UpkeepNotice> _networkNotices = new();
+    private string _networkError = "";
+    private long _networkTickMs, _networkTriedMs;
+    private bool _networksJudged;
+    private List<NetworkRow> _networkRows = new();
+    /// <summary>Goes up when a line of the card changed.</summary>
+    public int NetworkChanges { get; private set; }
+
+    public bool NetworkModesEnabled => _data.NetworkModesEnabled;
+
+    public void SetNetworkModes(bool on)
+    {
+        if (_data.NetworkModesEnabled == on) return;
+        _data.NetworkModesEnabled = on;
+        SaveStore();
+        DiagnosticLog.Log($"Home and public networks: {(on ? "on" : "off")}.");
+        WatchNetworks(Environment.TickCount64);
+    }
+
+    /// <summary>Once a second, with the other upkeep. The state is read each time and not
+    /// followed from the setters: a reset, an import and protection change it as well.</summary>
+    public List<UpkeepNotice> WatchNetworks(long nowMs)
+    {
+        lock (_dataLock)
+        {
+            if (!_data.NetworkModesEnabled)
+            {
+                _probe?.Dispose();
+                _probe = null;
+                _modes = new();
+                _closed = null;
+                _networkTickMs = _networkTriedMs = 0;
+                _networksJudged = false;
+                _networkNotices.Clear();
+                if (_data.NetworkFilterIds.Count > 0) ReplaceNetworkFilters();
+                return new();
+            }
+            // A gap this long is sleep: closed again until the network is recognised.
+            // shortcut: TickCount64 counts time asleep up to .NET 10 only; from .NET 11 on compare the clock.
+            if (_networkTickMs != 0 && nowMs - _networkTickMs > WokeAfterMs)
+            {
+                DiagnosticLog.Log($"Networks: closed until recognised again, after {(nowMs - _networkTickMs) / 1000} s without a look (sleep).");
+                _modes.Forget();
+                _probe?.Dispose();   // an answer from before the sleep must not arrive now
+                _probe = null;
+                _closed = null;
+                _networkTriedMs = 0;
+                _networksJudged = false;
+            }
+            _networkTickMs = nowMs;
+            _probe ??= new NetworkProbe(() => OnEngineContext(JudgeNetworks));
+            _probe.Poll(nowMs, _networksJudged && _modes.Connected.All(r => r.Id.Length > 0));
+            bool missing = _data.StrictMode && (_closed == null || _closed.Count > 0 && _data.NetworkFilterIds.Count == 0 || _networkError.Length > 0);
+            if (missing && (_networkTriedMs == 0 || nowMs - _networkTriedMs >= NetworkRetryMs)) ReplaceNetworkFilters();
+            var list = _networkNotices.ToList();
+            _networkNotices.Clear();
+            return list;
+        }
+    }
+
+    /// <summary>What the probe read, on the engine thread.</summary>
+    private void JudgeNetworks()
+    {
+        lock (_dataLock)
+        {
+            if (!_data.NetworkModesEnabled || _probe?.Latest is not { } adapters) return;
+            var fresh = _modes.Judge(adapters, _data.KnownNetworks, Environment.TickCount64, DateTime.UtcNow, out bool changed);
+            bool moved = _closed == null || !_closed.SetEquals(_modes.Closed);
+            _closed = _modes.Closed;
+            if (!_networksJudged || !_modes.Connected.SequenceEqual(_networkRows)) NetworkChanges++;
+            _networkRows = _modes.Connected;
+            _networksJudged = true;
+            if (moved) ReplaceNetworkFilters();
+            else if (changed) SaveStore();
+            foreach (var n in fresh)
+                _networkNotices.Add(new UpkeepNotice("info", $"New network: {(n.Name.Length > 0 ? n.Name : "no name")}",
+                    NetworksClosed ? "Public: nobody on it can reach this PC." : "Public, not closed: " + NotClosedBecause,
+                    "network", Utc: DateTime.UtcNow, Network: n.Id));
+        }
+    }
+
+    private bool NetworksClosed => _data.StrictMode && _networkError.Length == 0 && _closed != null
+                                   && (_closed.Count == 0 || _data.NetworkFilterIds.Count > 0);
+    private string NotClosedBecause => !_data.StrictMode ? "protection is off." : _networkError.Length > 0 ? _networkError : "GunWall is still looking at the network.";
+
+    /// <summary>New ones first, then the old ones go: never a moment without.</summary>
+    private void ReplaceNetworkFilters()
+    {
+        var old = _data.NetworkFilterIds;
+        _data.NetworkFilterIds = NewNetworkFilters();
+        foreach (ulong id in old) _engine.TryDeleteFilter(id);
+        SaveStore();
+        DiagnosticLog.Log($"Networks: {_closed?.Count ?? 0} adapter(s) closed, {_data.NetworkFilterIds.Count} filter(s) in place of {old.Count}.");
+    }
+
+    private List<ulong> NewNetworkFilters()
+    {
+        var ids = new List<ulong>();
+        _networkError = "";
+        _networkTriedMs = Environment.TickCount64;
+        if (!_data.NetworkModesEnabled || !_data.StrictMode) return ids;
+        try
+        {
+            // Nothing is known yet: every adapter that may have neighbours.
+            _closed ??= NetworkProbe.Adapters().Where(a => a.Luid != 0 && NetworkModes.MayHaveNeighbours(a)).Select(a => a.Luid).ToHashSet();
+            foreach (ulong adapter in _closed) ids.AddRange(_engine.AddClosedNetworkRules(adapter));
+        }
+        catch (Exception ex)
+        {
+            _networkError = "Windows refused the rules. GunWall tries again every minute.";
+            DiagnosticLog.LogException("NewNetworkFilters", ex);
+        }
+        return ids;
+    }
+
+    public string NetworkSummary
+    {
+        get
+        {
+            if (!_data.NetworkModesEnabled) return "";
+            if (!_networksJudged) return "Checking";
+            var on = _modes.Connected;
+            if (on.Count == 0) return "Not connected";
+            int open = on.Count(r => !r.Home);
+            string state = open == 0 ? "Home" : NetworksClosed ? "Public" : "Not closed";
+            return $"{state}: {(on.Count == 1 ? on[0].Name : $"{(open == 0 ? on.Count : open)} of {on.Count}")}";   // the state first: a long name is cut
+        }
+    }
+
+    public NetworkView GetNetworks() => !_data.NetworkModesEnabled
+        ? new(new(), false, "Off. This PC has the same rules on every network.")
+        : new(_modes.Rows(_data.KnownNetworks), NetworksClosed,
+              !NetworksClosed ? "Nothing is closed: " + NotClosedBecause : !_networksJudged ? "Looking at the networks..." : _modes.Connected.Count == 0 ? "Not connected to a network." : "");
+
+    public void MakeNetworkHome(string id) => MarkNetwork(id, true);
+    public void MakeNetworkPublic(string id) => MarkNetwork(id, false);
+
+    private void MarkNetwork(string id, bool home)
+    {
+        // Only a network this engine met itself: the caller names it, and nothing else.
+        if (_data.KnownNetworks.Find(n => n.Id == id) is not { } net) throw new ArgumentException("this network is not known any more");
+        if (net.Home == home) return;
+        net.Home = home;
+        SaveStore();
+        DiagnosticLog.Log($"Networks: {id} is {(home ? "home" : "public")} now.");
+        JudgeNetworks();
+    }
+
+    public string NetworkReport() => !_data.NetworkModesEnabled ? "Networks: off."
+        : $"Networks: {_modes.Connected.Count} connected ({_modes.Connected.Count(r => !r.Home)} not home), {_closed?.Count ?? 0} adapter(s) closed with "
+          + $"{_data.NetworkFilterIds.Count} filter(s), {_data.KnownNetworks.Count} known. Named by Windows: {_probe?.Latest?.Count(a => a.WindowsId.Length > 0) ?? 0}"
+          + $"{(NetworkProbe.NamesError.Length > 0 ? $" (error {NetworkProbe.NamesError})" : "")}; "
+          + $"adapters [{string.Join(", ", (_probe?.Latest ?? new()).Where(a => a.Up).Select(a => $"{a.Kind}{(a.Gateway.Length > 0 ? " gateway" : "")}{(a.Router.Length > 0 ? " router" : "")}"))}].";
+
     public string PacketLogPath => System.IO.Path.Combine(_store.ProfileFolder, "packets.csv");
 
     // ------------------------------------------------ notification options
@@ -4659,6 +4823,11 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
                        "so the document could not be proven safe to include)";
 
             obj[secret] = hasKey ? "(redacted)" : "";
+
+            // Names and router addresses say where this PC has been (0.99.262).
+            const string networks = nameof(StoreData.KnownNetworks);
+            if (!obj.ContainsKey(networks)) return $"(config omitted: redaction target '{networks}' not found)";
+            obj[networks] = $"({_data.KnownNetworks.Count} known, {_data.KnownNetworks.Count(n => n.Home)} home)";
 
             return obj.ToJsonString(
                 new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
@@ -5748,6 +5917,8 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         imported.DnsRedirectActive = _data.DnsRedirectActive;
         imported.DnsGamingSession = _data.DnsGamingSession;
         imported.DnsSavedAdapters = _data.DnsSavedAdapters;
+        imported.KnownNetworks = _data.KnownNetworks;        // where this PC has been (0.99.262)
+        imported.NetworkFilterIds = _data.NetworkFilterIds;
         _data = imported;
         _knownSet = null;
         SaveStore();
@@ -5921,6 +6092,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
     {
         _disposed = true;
         _uploads?.Close(DateTime.UtcNow);
+        _probe?.Dispose();
         _history?.Dispose();   // its last write, while locations can still be looked up
         foreach (var t in _tempTimers.Values) { try { t.Dispose(); } catch { } }
         _tempTimers.Clear();

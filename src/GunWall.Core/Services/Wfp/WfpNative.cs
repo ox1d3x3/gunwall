@@ -142,6 +142,11 @@ internal static class WfpNative
     internal static readonly Guid FWPM_CONDITION_IP_LOCAL_PORT =
         new("0c1ba1af-5765-453f-af22-a8f791ac775b");
 
+    // The adapter a local address belongs to, as its LUID (0.99.262). fwpmu.h, SDK 10.0.26100.
+    // FWP_UINT64: the value is a POINTER to the number (fwptypes.h: UINT64 *uint64).
+    internal static readonly Guid FWPM_CONDITION_IP_LOCAL_INTERFACE =
+        new("4cd62a49-59c3-4969-b7f3-bda5d32890a4");
+
     // Address-and-mask structures for FWPM_CONDITION_IP_REMOTE_ADDRESS.
     [StructLayout(LayoutKind.Sequential)]
     internal struct FWP_V4_ADDR_AND_MASK

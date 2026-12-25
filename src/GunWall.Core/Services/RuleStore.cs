@@ -241,11 +241,14 @@ public sealed class RuleStore
         }
     }
 
-    /// <summary>Writes the full profile (rules + settings) to a chosen file.</summary>
+    /// <summary>Writes the profile (rules + settings) to a chosen file. The networks this PC has
+    /// been on stay out (0.99.262): a shared profile would say where its owner goes.</summary>
     public void Export(StoreData data, string filePath)
     {
-        string json = JsonSerializer.Serialize(data, JsonOpts);
-        File.WriteAllText(filePath, json);
+        var json = JsonSerializer.SerializeToNode(data, JsonOpts)!.AsObject();
+        json.Remove(nameof(StoreData.KnownNetworks));
+        json.Remove(nameof(StoreData.NetworkFilterIds));
+        File.WriteAllText(filePath, json.ToJsonString(JsonOpts));
     }
 
     /// <summary>Reads a profile from a chosen file. Throws on malformed input.
@@ -262,6 +265,8 @@ public sealed class RuleStore
         data.DnsRedirectActive = false;
         data.DnsGamingSession = false;
         data.DnsSavedAdapters = new();
+        data.KnownNetworks = new();
+        data.NetworkFilterIds = new();
         return data;
     }
 
@@ -298,6 +303,18 @@ public sealed class RuleStore
         }
         return value;
     }
+}
+
+/// <summary>A network this PC has been on (0.99.262). Home only when the user said so.</summary>
+public sealed class KnownNetwork
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    /// <summary>The id Windows gave it, and the hardware address of its router: both must match.</summary>
+    public string WindowsId { get; set; } = "";
+    public string Router { get; set; } = "";
+    public bool Home { get; set; }
+    public DateTime SeenUtc { get; set; }
 }
 
 /// <summary>Everything GunWall persists between runs.</summary>
@@ -401,6 +418,12 @@ public sealed class StoreData
 
     /// <summary>Upload alerts (0.99.261): the limit in MB per hour, 0 while they are off.</summary>
     public int UploadAlertMB { get; set; }
+
+    /// <summary>Home and public networks (0.99.262): on or off, the networks met so far, and
+    /// the filters of the public ones. No number that is not a filter id may be a ulong here.</summary>
+    public bool NetworkModesEnabled { get; set; }
+    public List<KnownNetwork> KnownNetworks { get; set; } = new();
+    public List<ulong> NetworkFilterIds { get; set; } = new();
 
     /// <summary>Apps with the reactive "Block P2P / direct connections" scope
     /// enabled (lower-cased executable paths).</summary>

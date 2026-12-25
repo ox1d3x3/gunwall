@@ -88,6 +88,15 @@ public interface IEngine
     [EngineAccess(Access.Tighten)] void TightenUploadAlertMB(int mb);
     /// <summary>Upload alerts raised while no window was open, handed over once.</summary>
     [EngineAccess(Access.Preference)] List<UpkeepNotice> TakeHeldNotices();
+    // Home and public networks (0.99.262).
+    [EngineAccess(Access.Read)] bool NetworkModesEnabled { get; }
+    [EngineAccess(Access.TightenIfTrue)] void SetNetworkModes(bool on);
+    /// <summary>"Public: CafeFree" for the Overview, "" while it is off.</summary>
+    [EngineAccess(Access.Read)] string NetworkSummary { get; }
+    [EngineAccess(Access.Read)] int NetworkChanges { get; }
+    [EngineAccess(Access.Read)] NetworkView GetNetworks();
+    [EngineAccess(Access.Loosen)] void MakeNetworkHome(string id);
+    [EngineAccess(Access.Tighten)] void MakeNetworkPublic(string id);
     [EngineAccess(Access.Preference)] void ClearReviewWindowPending(string why);
     [EngineAccess(Access.Preference)] void ClearStalePendingUpdate();
     [EngineAccess(Access.Loosen)] void ClearStore();

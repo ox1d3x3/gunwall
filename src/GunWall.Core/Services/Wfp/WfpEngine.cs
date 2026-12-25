@@ -73,6 +73,7 @@ public sealed class WfpEngine : IDisposable
     private const byte InfraPermitWeight = FW_WEIGHT_HIGHEST_IMPORTANT; // 0x0F
     private const byte AppPermitWeight = FW_WEIGHT_RULE_USER;           // 0x0B
     private const byte AppBlockWeight = FW_WEIGHT_RULE_USER_BLOCK;      // 0x0C (beats permit)
+    private const byte NetworkPermitWeight = 0x0D;                      // beats a block, never lockdown
     private const byte StrictBaseWeight = FW_WEIGHT_LOWEST;            // 0x08 (block-all default)
     private const byte LockdownWeight = FW_WEIGHT_HIGHEST;            // 0x0E (beats app rules)
 
@@ -726,6 +727,50 @@ public sealed class WfpEngine : IDisposable
             System.Diagnostics.Debug.WriteLine($"AddSystemRule({key}) failed: {ex.Message}");
         }
         return ids;
+    }
+
+    // What an address and its neighbours need to arrive for the network to work at all: the types
+    // Windows Firewall lets in on every network (its "Core Networking" rules): multicast listener
+    // 130-132 and 143, router 133-134, neighbour 135-136.
+    private static readonly int[] NeighbourMessages = { 130, 131, 132, 133, 134, 135, 136, 143 };
+
+    /// <summary>
+    /// A public network (0.99.262): nobody on it connects to this PC, and this PC neither uses
+    /// file sharing nor asks around for devices and names there. Every rule carries the adapter;
+    /// one without would close every network of this PC. All of them or none.
+    /// </summary>
+    public List<ulong> AddClosedNetworkRules(ulong adapter)
+    {
+        if (adapter == 0) throw new ArgumentException("a network rule needs its adapter");
+        EnsureReady();
+        const string name = "GunWall public network";
+        var ids = new List<ulong>(26);
+        void Add(Guid layer, byte weight, uint action, string protocol, int remotePort = 0, int localPort = 0) =>
+            ids.Add(BuildConditionedFilter(layer, weight, action, protocol, "", remotePort, name, localPort, adapter));
+        try
+        {
+            // Address assignment (DHCP) and, for ICMPv6, the message type: the kernel keeps it in
+            // the local port's field, so without the protocol these would open ports 130 to 143.
+            Add(FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, NetworkPermitWeight, FWP_ACTION_PERMIT, "UDP", 67, 68);
+            Add(FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6, NetworkPermitWeight, FWP_ACTION_PERMIT, "UDP", 547, 546);
+            foreach (int type in NeighbourMessages)
+                Add(FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6, NetworkPermitWeight, FWP_ACTION_PERMIT, "58", localPort: type);
+
+            Add(FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, AppBlockWeight, FWP_ACTION_BLOCK, "Any");
+            Add(FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6, AppBlockWeight, FWP_ACTION_BLOCK, "Any");
+            foreach (var layer in new[] { FWPM_LAYER_ALE_AUTH_CONNECT_V4, FWPM_LAYER_ALE_AUTH_CONNECT_V6 })
+            {
+                foreach (int port in new[] { 445, 139 }) Add(layer, AppBlockWeight, FWP_ACTION_BLOCK, "TCP", port);
+                // NetBIOS names and datagrams, SSDP, WS-Discovery, mDNS, LLMNR.
+                foreach (int port in new[] { 137, 138, 1900, 3702, 5353, 5355 }) Add(layer, AppBlockWeight, FWP_ACTION_BLOCK, "UDP", port);
+            }
+            return ids;
+        }
+        catch
+        {
+            foreach (ulong id in ids) TryDeleteFilter(id);
+            throw;
+        }
     }
 
     // Block a remote port in both directions (outbound connect + inbound accept),
@@ -1409,7 +1454,7 @@ public sealed class WfpEngine : IDisposable
 
     private ulong BuildConditionedFilter(
         Guid layer, byte weight, uint action,
-        string protocol, string remoteAddress, int remotePort, string name, int localPort = 0)
+        string protocol, string remoteAddress, int remotePort, string name, int localPort = 0, ulong adapter = 0)
     {
         // Assemble the conditions we actually need.
         var conds = new List<FWPM_FILTER_CONDITION0>(3);
@@ -1468,6 +1513,20 @@ public sealed class WfpEngine : IDisposable
                     fieldKey = FWPM_CONDITION_IP_LOCAL_PORT,
                     matchType = FWP_MATCH_EQUAL,
                     conditionValue = new FWP_CONDITION_VALUE0 { type = FWP_UINT16, value = (ushort)localPort }
+                });
+            }
+
+            // Adapter condition: the value is a pointer to the 64-bit LUID.
+            if (adapter != 0)
+            {
+                IntPtr luid = Marshal.AllocHGlobal(sizeof(ulong));
+                Marshal.WriteInt64(luid, unchecked((long)adapter));
+                holds.Add(luid);
+                conds.Add(new FWPM_FILTER_CONDITION0
+                {
+                    fieldKey = FWPM_CONDITION_IP_LOCAL_INTERFACE,
+                    matchType = FWP_MATCH_EQUAL,
+                    conditionValue = new FWP_CONDITION_VALUE0 { type = FWP_UINT64, value = (ulong)luid.ToInt64() }
                 });
             }
 

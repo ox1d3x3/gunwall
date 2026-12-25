@@ -608,6 +608,7 @@
                             <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
                         <!-- Engine status (0.99.224, from the top bar). -->
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="Engine" FontSize="12.5"
@@ -647,6 +648,12 @@
                                 Background="Transparent" FontSize="12.5" FontWeight="SemiBold"
                                 Foreground="{DynamicResource TextPrimary}"
                                 ToolTip="Open the security check on the Security page" />
+                        <!-- Home and public networks (0.99.262): only while they are on. -->
+                        <TextBlock Grid.Row="6" Grid.Column="0" x:Name="MetaNetworkLabel" Text="Network" FontSize="12.5"
+                                   Foreground="{DynamicResource TextTertiary}" Margin="0,9,0,0" Visibility="Collapsed" />
+                        <TextBlock Grid.Row="6" Grid.Column="1" x:Name="MetaNetwork" FontSize="12.5" FontWeight="SemiBold"
+                                   MaxWidth="104" HorizontalAlignment="Left" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TextPrimary}" Margin="0,9,0,0" Visibility="Collapsed" />
                     </Grid>
                 </Grid>
 
@@ -2233,7 +2240,7 @@
                 <StackPanel Grid.Row="0" Margin="0,0,0,12">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="Alerts" Style="{StaticResource H1}" VerticalAlignment="Center" />
-                        <gw:InfoTip Text="Notable events in one place: protection turned on or off, lockdown engaged or lifted, and VirusTotal detections. Opening this page marks everything as read. Kept for this session (up to 200 entries)." Width="16" Height="16" />
+                        <gw:InfoTip Text="Notable events in one place: protection turned on or off, lockdown engaged or lifted, VirusTotal detections, large uploads and new networks. Opening this page marks everything as read. Kept for this session (up to 200 entries)." Width="16" Height="16" />
                     </StackPanel>
                 </StackPanel>
                 <Border Grid.Row="1" Padding="0">
@@ -2289,7 +2296,27 @@
                                             </DataTemplate>
                                         </GridViewColumn.CellTemplate>
                                     </GridViewColumn>
-                                    <GridViewColumn Header="DETAIL" Width="520" gw:Table.Min="200" gw:Table.SortBy="Detail" DisplayMemberBinding="{Binding Detail}" />
+                                    <GridViewColumn Header="DETAIL" Width="520" gw:Table.Min="200" gw:Table.SortBy="Detail">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Right" Content="It's home" Tag="{Binding Network}" Click="AlertHome_Click"
+                                                            MinHeight="0" Padding="8,2" FontSize="12" Margin="8,0,0,0">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button" BasedOn="{StaticResource ActionButton}">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Network}" Value="">
+                                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
+                                                    </Button>
+                                                    <TextBlock Style="{x:Null}" Text="{Binding Detail}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}" />
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
                                 </GridView>
                             </ListView.View>
                         </ListView>
@@ -2965,55 +2992,55 @@
                 <TextBlock Grid.Row="0" Text="Security &amp; Privacy" Style="{StaticResource H1}" Margin="0,0,0,12" />
                 <ScrollViewer x:Name="SecurityScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto">
                     <StackPanel>
+                        <StackPanel.Resources>
+                            <DataTemplate x:Key="SecurityLine">
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid MinHeight="52">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="19" />
+                                            <ColumnDefinition Width="170" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Ellipse Width="7" Height="7" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                            <Ellipse.Style>
+                                                <Style TargetType="Ellipse">
+                                                    <Setter Property="Fill" Value="{DynamicResource TextTertiary}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding State}" Value="LookAt">
+                                                            <Setter Property="Fill" Value="{DynamicResource WarnText}" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding State}" Value="Fine">
+                                                            <Setter Property="Fill" Value="{DynamicResource AllowText}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Ellipse.Style>
+                                        </Ellipse>
+                                        <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8,12,8"
+                                                   Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="2" Text="{Binding Text}" FontSize="13" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,8,16,8" />
+                                        <Button Grid.Column="3" Content="{Binding Button}" Tag="{Binding Key}"
+                                                AutomationProperties.Name="{Binding ButtonName}" VerticalAlignment="Center" MinWidth="104">
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource ActionButton}">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Button}" Value="">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </StackPanel.Resources>
                         <!-- Security check (0.99.260). The lines are decided in SecurityCheck
                              (GunWall.Core); colour only in the dots, words beside every one. -->
                         <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                             <StackPanel>
-                                <StackPanel.Resources>
-                                    <DataTemplate x:Key="SecurityLine">
-                                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
-                                            <Grid MinHeight="52">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="19" />
-                                                    <ColumnDefinition Width="170" />
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-                                                <Ellipse Width="7" Height="7" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                                    <Ellipse.Style>
-                                                        <Style TargetType="Ellipse">
-                                                            <Setter Property="Fill" Value="{DynamicResource TextTertiary}" />
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding State}" Value="LookAt">
-                                                                    <Setter Property="Fill" Value="{DynamicResource WarnText}" />
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding State}" Value="Fine">
-                                                                    <Setter Property="Fill" Value="{DynamicResource AllowText}" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </Ellipse.Style>
-                                                </Ellipse>
-                                                <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="13" FontWeight="SemiBold"
-                                                           Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
-                                                <TextBlock Grid.Column="2" Text="{Binding Text}" FontSize="13" TextWrapping="Wrap"
-                                                           Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,8,16,8" />
-                                                <Button Grid.Column="3" Content="{Binding Button}" Tag="{Binding Key}" Click="SecurityFix_Click"
-                                                        AutomationProperties.Name="{Binding ButtonName}" VerticalAlignment="Center" MinWidth="104">
-                                                    <Button.Style>
-                                                        <Style TargetType="Button" BasedOn="{StaticResource ActionButton}">
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding Button}" Value="">
-                                                                    <Setter Property="Visibility" Value="Collapsed" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </Button.Style>
-                                                </Button>
-                                            </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </StackPanel.Resources>
                                 <Grid Margin="0,0,0,8">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="SECURITY CHECK" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
@@ -3026,8 +3053,8 @@
                                                    Foreground="{DynamicResource TextPrimary}" AutomationProperties.LiveSetting="Polite" />
                                     </StackPanel>
                                 </Grid>
-                                <ItemsControl x:Name="SecurityOpenList" Focusable="False" ItemTemplate="{StaticResource SecurityLine}" />
-                                <ItemsControl x:Name="SecurityFineList" Focusable="False" ItemTemplate="{StaticResource SecurityLine}" Visibility="Collapsed" />
+                                <ItemsControl x:Name="SecurityOpenList" Focusable="False" ButtonBase.Click="SecurityFix_Click" ItemTemplate="{StaticResource SecurityLine}" />
+                                <ItemsControl x:Name="SecurityFineList" Focusable="False" ButtonBase.Click="SecurityFix_Click" ItemTemplate="{StaticResource SecurityLine}" Visibility="Collapsed" />
                                 <TextBlock x:Name="SecurityNote" Style="{StaticResource Muted}" Margin="0,12,0,0" TextWrapping="Wrap" Visibility="Collapsed"
                                            AutomationProperties.LiveSetting="Polite" />
                                 <StackPanel x:Name="SecurityFineBar" Orientation="Horizontal" Margin="0,12,0,0" Visibility="Collapsed">
@@ -3036,6 +3063,22 @@
                                             AutomationProperties.Name="Show or hide the checks that are fine" MinHeight="0" Padding="8,6" Margin="-8,-6" BorderThickness="0"
                                             Background="Transparent" FontSize="12.5" Foreground="{DynamicResource TextPrimary}" />
                                 </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <!-- Home and public networks (0.99.262). The lines are decided in NetworkModes. -->
+                        <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,8">
+                                    <Button x:Name="NetworksToggle" DockPanel.Dock="Right" Content="Turn on" Style="{StaticResource ActionButton}"
+                                            AutomationProperties.Name="Home and public networks: turn on" MinWidth="104" Click="NetworksToggle_Click" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="HOME AND PUBLIC NETWORKS" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
+                                        <gw:InfoTip Text="Every network is public until you say it is your home. On a public one nobody else on that network can connect to this PC, and Windows file sharing and the search for devices and names are off there, even for programs you allowed. Browsing, mail and downloads work as always; Remote Desktop into this PC and casting to a TV need a home. At home nothing changes. GunWall knows a home by its router, so another network with the same name stays public. A new router has to be marked again. A VPN is left alone unless it acts as a network of its own with a router; then it is asked about too." />
+                                    </StackPanel>
+                                </DockPanel>
+                                <ItemsControl x:Name="NetworksList" Focusable="False" ButtonBase.Click="Network_Click" ItemTemplate="{StaticResource SecurityLine}" />
+                                <TextBlock x:Name="NetworksNote" Style="{StaticResource Muted}" Margin="0,8,0,0" TextWrapping="Wrap"
+                                           AutomationProperties.LiveSetting="Polite" />
                             </StackPanel>
                         </Border>
                         <Border Style="{StaticResource Card}" Margin="0,0,0,12">

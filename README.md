@@ -103,6 +103,7 @@ connection was allowed or blocked.
 
 - Signature verification that tells valid, unsigned and invalid signatures apart
 - Tamper detection for applications and for GunWall's own filters
+- Home and public networks: on a network that is not your home, this PC is closed to the others on it
 - A security check that says what protects this PC and is off, with a button to turn it on
 - VirusTotal lookups that send only the file's hash; the API key is stored encrypted
 - The profile is saved before every upgrade, with optional automatic backups

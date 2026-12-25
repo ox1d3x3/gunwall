@@ -33,6 +33,7 @@ public sealed record SecurityFacts
     /// <summary>The window uses the background service: Protect settings needs that.</summary>
     public bool UsesService { get; init; }
     public bool? ProtectSettings { get; init; }
+    public bool? NetworkModes { get; init; }
 }
 
 /// <summary>
@@ -104,6 +105,11 @@ public static class SecurityCheck
         else if (f.ProtectSettings is not { } locked) Unknown("protect", protect);
         else if (locked) Add("protect", protect, SecurityState.Fine, "On. Loosening protection asks for an administrator.");
         else Add("protect", protect, SecurityState.Optional, "Optional. Asks for an administrator before protection is made looser.", "Turn on");
+
+        const string networks = "Public networks";
+        if (f.NetworkModes is not { } modes) Unknown("networks", networks);
+        else if (modes) Add("networks", networks, SecurityState.Fine, "On. A network that is not your home is closed.");
+        else Add("networks", networks, SecurityState.Optional, "Optional. Closes this PC to the others on a network that is not your home.", "Turn on");
 
         return rows.OrderBy(r => r.State).ToList();   // stable: the order above within each state
     }

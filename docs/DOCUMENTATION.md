@@ -374,6 +374,49 @@ application.
 
 ## 8. Security and blocklists
 
+### Home and public networks
+
+At home a TV or a second PC may reach this PC. In a cafe or a hotel, everyone on the same
+network can try the same. With this on, a network is **public** until you mark it as **home**.
+Off by default; turn it on with the button on its card on the **Security** page.
+
+**On a public network**
+
+- Nobody on it can connect to this PC, whatever is allowed.
+- Windows file sharing from this PC is off, and so is asking around for devices and names
+  (LLMNR, mDNS, SSDP, WS-Discovery). A stranger could answer those questions.
+- Everything else works as always: websites, the sign-in page of a hotel, a VPN, printing by
+  address. Remote Desktop into this PC, casting to a TV and hosting a game do not work there.
+
+**At home** your usual rules apply and nothing else.
+
+**A new network** is closed at once. After about ten seconds a notice asks, once; press
+**It's home** there, on the **Alerts** page or on the card. No answer means public. When you turn
+this on at home, your home is new as well, so mark it. If you control this PC through Remote
+Desktop, turn it on at the PC itself: it closes that connection too.
+
+**How a home is recognised:** by the hardware address of its router together with the number
+Windows gives the network. The name does not count, because anyone can copy it.
+
+- A new router at home is asked about once more.
+- A network whose router has no hardware address, such as a mobile data card, stays public and
+  cannot be marked as home.
+- VPN connections and the internal networks of virtual machines are left alone. Some VPNs act as
+  a network card with a router of its own: GunWall asks about those like any other network.
+- With the background service this follows the network while the window is closed. Without it, as
+  in the portable copy, the state stays as it was when GunWall closed: do not take a PC that was
+  at home to another network that way.
+- A home is closed for a few seconds after a restart, after sleep and after it was unplugged, until
+  it is recognised.
+- While protection is off or paused nothing is closed, and the card says so.
+- Someone who has been on your home network can copy its router's address and its name.
+- It does not hide from the owner of the network which sites you visit. That needs a VPN.
+
+With **Protect settings** on, turning this off and marking a network as home ask for an
+administrator. **Reset settings to defaults**, and importing a profile or restoring a backup made
+while this was off, switch it off. The networks are kept with the rules on this PC. They are left out of an exported
+profile, and the diagnostics export has only their number.
+
 ### Threat and telemetry blocklists
 
 Toggle categories on or off:
@@ -524,6 +567,7 @@ each with a button that turns it on:
 | Windows Firewall | it is off while GunWall does not protect either. While GunWall protects, that is optional |
 | Updates | a newer version is waiting |
 | Protect settings | never: it is optional |
+| Public networks | never: it is optional |
 
 An amber dot is something to look at. A grey one is optional, or says *Not known* when it
 could not be read; neither is counted as something to look at. **Show** lists what is fine. The buttons only make
