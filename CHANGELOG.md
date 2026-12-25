@@ -15,6 +15,26 @@ All notable changes to GunWall are recorded here. Format follows
 
 ---
 
+## [0.99.257] — 2026-12-25
+
+### Fixed
+- **Packet log**: allowed connections are requested from Windows. Until now the request
+  named a different kind of event, so they could be missing.
+- **Packet log**: *Allowed* and *Blocked* are Windows' own answer. The value was read from the
+  wrong place in the event. A connection Windows allowed is shown as allowed, also when a
+  GunWall rule says block, and the reason then says that a filter may be missing.
+- IPv6 addresses are shown as they are. They appeared as unrelated IPv4 addresses in the
+  Packet log and in the connection popup, with the wrong country. Country and network rules
+  on kernel events now act on the real address.
+- **Direction** is *Out*, *In*, or — when it cannot be told. It was always *Out*.
+- A connection popup can no longer be lost while very many connections arrive at once.
+- Windows' event recording is set back to its default when kernel event detection is turned
+  off or GunWall's service stops. Windows keeps that setting, also across a restart.
+
+### Added
+- The diagnostics export contains how many connections Windows reported that day, allowed
+  and blocked, and how many in the busiest minute. Numbers only.
+
 ## [0.99.256] — 2026-12-25
 
 ### Added

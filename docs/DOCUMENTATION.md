@@ -512,8 +512,10 @@ and **Allowed** are not affected by the search or options on the Applications pa
 **Activity** — a running history of what GunWall did and why.
 
 **Packet log** — every connection event from the kernel, with the reason for each
-verdict. When something is blocked by software other than GunWall, this says so
-explicitly rather than claiming GunWall allowed it.
+verdict. **Allowed** and **Blocked** are what Windows reported. When something was blocked
+without a rule for the program, the reason says so rather than claiming GunWall allowed it.
+**Direction** is *Out* or *In*, and — when it cannot be told, as for most UDP on a fixed port.
+Allowed connections within this PC (loopback) are not listed.
 
 **Connections** — live sockets with process, protocol, local and remote addresses,
 country and network operator. Select a row for a detail panel showing the rule that
@@ -776,9 +778,10 @@ Work through these in order.
 Open **Packet log**, clear the filter box, and reproduce the problem while
 watching. If a row appears marked **Blocked**, the REASON column tells you why.
 
-If the reason says **"Blocked by something else — not GunWall"**, then Windows
-Firewall, your antivirus or a VPN client stopped it, and changing GunWall's rules
-will not help.
+If the reason says **"Blocked by something else"**, no rule for that program stopped it.
+Check GunWall's country, network, blocklist and network-scope blocks first. If none of
+them fits, Windows Firewall, your antivirus or a VPN client stopped it, and changing
+GunWall's rules will not help.
 
 If **nothing appears at all**, GunWall never saw the traffic and is not involved.
 

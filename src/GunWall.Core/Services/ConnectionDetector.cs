@@ -78,6 +78,9 @@ public sealed class DetectionResult
     public List<UpkeepNotice> Notices { get; } = new();
     /// <summary>Decisions made without asking (0.99.241).</summary>
     public List<AutoDecision> Decisions { get; } = new();
+    /// <summary>Holds something said once - a question, a notice, a decision - so it must
+    /// reach the window however busy the network is.</summary>
+    internal bool MustArrive => Prompts.Count > 0 || Notices.Count > 0 || Decisions.Count > 0;
 }
 
 /// <summary>
@@ -199,43 +202,53 @@ public sealed class ConnectionDetector
     public bool MarkPrompted(string exePath) => !string.IsNullOrEmpty(exePath) && _prompted.Add(exePath);
 
     /// <summary>The kernel event path: one filtered connection.</summary>
+    /// <param name="dropped">The kernel's verdict; null when it gave none, and then
+    /// GunWall's own rules answer.</param>
+    /// <param name="direction">"Out", "In", or "\u2014" when it is not known.</param>
     public DetectionResult OnKernelEvent(string appPath, string? remoteAddress, int remotePort,
-                                         string protocol, bool dropped, DateTime now)
+                                         string protocol, bool? dropped, DateTime now,
+                                         string direction = "Out")
     {
         var r = new DetectionResult();
         if (string.IsNullOrEmpty(appPath) || IsSelf(appPath)) return r;
 
         string appName = ShownName.Safe(Path.GetFileNameWithoutExtension(appPath));
         string remote = remoteAddress ?? "";
+        // Always permitted, and never asked about: the poll skips it as well. Seen here
+        // since allowed connections arrive (0.99.257).
+        if (dropped != true && System.Net.IPAddress.TryParse(remote, out var ip) && System.Net.IPAddress.IsLoopback(ip)) return r;
 
         // Activity feed: every event, drop or allow.
-        string verb = dropped ? "blocked" : "connected to";
+        string verb = dropped == true ? "blocked" : direction == "In" ? "connection from" : "connected to";
         string where = remote.Length == 0 ? "" : $" {remote}:{remotePort}";
         r.Activity.Add(new NetActivityEvent { ProcessName = appName, Detail = $"{verb}{where} ({protocol})" });
 
         // Packet Log: verdict and reason from GunWall's own rule state, the same
         // precedence the engine enforces.
         string reason = _fw.ExplainVerdict(appPath, remote, remotePort, protocol,
-                                           outbound: true, out bool blocked);
+                                           outbound: direction != "In", out bool blocked);
 
         // Where GunWall's opinion and the kernel's record disagree, the
-        // disagreement is the useful fact. Dropped by the kernel but not by
-        // GunWall: something else on this machine is filtering (Windows Firewall,
-        // an antivirus, a VPN client) - saying "Allowed" would point at the wrong
-        // program. Allowed by the kernel against a GunWall block: a filter is
-        // missing or outranked.
-        if (dropped && !blocked)
+        // disagreement is the useful fact, and the row shows what happened. Dropped,
+        // but not by a rule ExplainVerdict knows: a country, domain, scope or address
+        // block of GunWall's, or other software (Windows Firewall, an antivirus, a
+        // VPN client). Allowed against a block rule: a filter is missing or outranked.
+        // Allowed without any rule: core networking and system rules do that.
+        if (dropped == true && !blocked)
         {
             blocked = true;
-            reason = "Blocked by something else - not GunWall";
+            reason = "Blocked by something else - another GunWall block or other software";
         }
-        else if (!dropped && blocked)
+        else if (dropped == false && blocked)
         {
-            reason += " (kernel allowed it - filter may be missing)";
+            blocked = false;
+            reason = reason.StartsWith("Zero-Trust", StringComparison.Ordinal) || reason.StartsWith("Lockdown", StringComparison.Ordinal)
+                ? "Allowed by a system rule or core Windows networking"
+                : reason + " (kernel allowed it - filter may be missing)";
         }
-        r.Packet = new PacketVerdict(appName, appPath, protocol, "Out",
+        r.Packet = new PacketVerdict(appName, appPath, protocol, direction,
             remote.Length == 0 ? "—" : $"{remote}:{remotePort}", blocked, reason);
-        _fw.LogPacketToFile(now, blocked, appName, protocol, "Out",
+        _fw.LogPacketToFile(now, blocked, appName, protocol, direction,
             remote.Length == 0 ? "" : $"{remote}:{remotePort}", appPath);
 
         // Country / continent / ASN rules: reactive, independent of the mode.
@@ -244,7 +257,7 @@ public sealed class ConnectionDetector
             r.Activity.Add(new NetActivityEvent { ProcessName = appName, Detail = $"blocked {remote} ({entReason})" });
 
         // WebView2 blocked while an allowed app depends on it (0.99.234.2).
-        if (dropped && SharedRuntimes.IsWebView2(appPath) && _fw.IsBlocked(appPath))
+        if (dropped == true && SharedRuntimes.IsWebView2(appPath) && _fw.IsBlocked(appPath))
             WarnBlockedWebView(r, now);
 
         // Approval: prompt once for an undecided app, and only when protection is

@@ -33,6 +33,15 @@ public sealed class DetectionHost : IDisposable
     private DateTime _eventsStartedUtc, _eventsHeartbeatUtc;
     private int _eventStrikes;
 
+    // TCP ports this PC listens on, from the last poll; null before the first.
+    private HashSet<int>? _listening;
+    private readonly EventTally _tally = new();
+    private const int MaxWaiting = 5000;
+    private int _waiting;
+
+    /// <summary>Kernel events so far, for the diagnostics export. Engine context.</summary>
+    public string EventReport => _tally.Report();
+
     public ConnectionDetector Detector { get; }
 
     /// <summary>Kernel events are running (the poll always runs as well).</summary>
@@ -100,6 +109,7 @@ public sealed class DetectionHost : IDisposable
                         ExpireTimedAllows(procs, result);
                         Detected?.Invoke(result, "connection table");
                         Snapshot?.Invoke(conns, procs);
+                        _listening = conns.Where(c => c.Protocol == "TCP" && c.State == "Listen").Select(c => c.LocalPort).ToHashSet();
                     }
                     EventMarkerHeartbeat();
                     Polled?.Invoke();
@@ -218,18 +228,42 @@ public sealed class DetectionHost : IDisposable
 
     // Called on a kernel thread for every filtered connection. Posted to the
     // engine context, then the same approval logic the poller uses.
-    private void OnKernelConnectionEvent(NetEventMonitor.Event e)
+    internal void OnKernelConnectionEvent(NetEventMonitor.Event e)
     {
+        // A flood must not fill the memory. Never a drop: a program blocked at its first
+        // attempt may be in no connection table, and this is its only way to a popup.
+        if (Interlocked.Increment(ref _waiting) > MaxWaiting && e.Dropped != true)
+        {
+            Interlocked.Decrement(ref _waiting);
+            Interlocked.Increment(ref _tally.Skipped);
+            return;
+        }
         _ctx.Post(_ =>
         {
+            Interlocked.Decrement(ref _waiting);
             if (!_engineReady() || string.IsNullOrEmpty(e.AppPath)) return;
             // Activity, Packet Log verdict (with the kernel-disagreement wording),
             // CSV logging, §1 entity blocks and the approval decision all live in
             // ConnectionDetector; the subscriber only shows the result.
-            Detected?.Invoke(Detector.OnKernelEvent(
-                e.AppPath, e.RemoteAddress, e.RemotePort, e.Protocol, e.Dropped, DateTime.Now), "kernel events");
+            string direction = DirectionOf(e.Protocol, e.LocalPort, _listening);
+            var result = Detector.OnKernelEvent(
+                e.AppPath, e.RemoteAddress, e.RemotePort, e.Protocol, e.Dropped, DateTime.Now, direction);
+            if (result.Packet is { } p)
+                _tally.Add(DateTime.Now, e.Dropped, p, e.RemoteAddress, direction == "Out" ? e.RemotePort : e.LocalPort);
+            Detected?.Invoke(result, "kernel events");
         }, null);
     }
+
+    /// <summary>Which way a connection went (0.99.257; every one was "Out" before). The
+    /// event's own direction is behind a pointer GunWall does not follow, so this comes from
+    /// the local port: one this PC listens on is incoming. UDP has no listeners to tell
+    /// from clients; a port from Windows' dynamic range (49152 up) is a client's.</summary>
+    internal static string DirectionOf(string protocol, int localPort, IReadOnlySet<int>? listening) => protocol switch
+    {
+        "TCP" when listening != null && localPort != 0 => listening.Contains(localPort) ? "In" : "Out",
+        "UDP" when localPort >= 49152 => "Out",
+        _ => "\u2014",
+    };
 
     private string EventMarkerPath() => Path.Combine(_fw.ProfileFolder, "events.lock");
 
@@ -278,6 +312,7 @@ public sealed class DetectionHost : IDisposable
     public void Dispose()
     {
         _cts?.Cancel();
+        _tally.Log();
         ClearEventMarker(); // clean exit — not a crash
         _netEvents?.Dispose();
         _netEvents = null;

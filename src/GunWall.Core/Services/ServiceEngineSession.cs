@@ -224,6 +224,7 @@ public sealed class ServiceEngineSession : IEngineSession
         sb.AppendLine($"Service detection: kernel events {(_detection?.EventDriven == true ? "on" : "off")} "
                     + $"(setting {(_fw?.ExperimentalEvents == true ? "on" : "off")}{(_detection?.EventsRecovered == true ? ", switched off after repeated crashes" : "")}), "
                     + $"detect errors {_detection?.DetectErrors ?? 0}, tamper watch {(_fw?.TamperWatchEnabled == true ? "on" : "off")}.");
+        if (_detection != null) sb.AppendLine(_detection.EventReport);
         sb.AppendLine(_dnsObserver == null
             ? $"Service DNS watching: off (setting {(_fw?.DnsObserveSystemLookups == true ? "on" : "off")})."
             : $"Service DNS watching: {(_dnsObserver.SessionActive ? "active" : "NOT active")}, {_dnsObserver.EventsSeen:N0} events, "
@@ -341,7 +342,7 @@ public sealed class ServiceEngineSession : IEngineSession
             foreach (var b in _batch) b.AutoAllow.Clear();
             // A notice is said once per session, so it must not be the part dropped.
             // Nor a decision made without asking (0.99.241): the window lists it.
-            bool hasPrompt = _batch.Any(b => b.Prompts.Count > 0 || b.Notices.Count > 0 || b.Decisions.Count > 0);
+            bool hasPrompt = _batch.Any(b => b.MustArrive);
             server.Push(new Remote.EngineMessage { Kind = "detected", Detected = _batch.ToList() }, droppable: !hasPrompt);
             _batch.Clear();
             _lastFlushMs = now;
@@ -357,7 +358,7 @@ public sealed class ServiceEngineSession : IEngineSession
             && (r.Packet != null || r.Activity.Count > 0 || r.Prompts.Count > 0 || r.FirstSeen.Count > 0
                 || r.Notices.Count > 0 || r.Decisions.Count > 0))
         {
-            if (_batch.Count < 500) _batch.Add(r);
+            if (_batch.Count < 500 || r.MustArrive) _batch.Add(r);   // a busy moment never costs a popup (0.99.257)
         }
         foreach (var q in r.AutoAllow)
         {

@@ -522,7 +522,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             StartUpdateCheckLoop();
             _ = OfferFirstRunDownloadsAsync();
 
-            AboutText.Text = $"GunWall v0.99.256 - free, open-source, no telemetry. " +
+            AboutText.Text = $"GunWall v0.99.257 - free, open-source, no telemetry. " +
                              $"Your profile is saved at: {_firewall.ProfileFolder}";
 
             // Try event-driven detection (kernel net events). If it starts, it
@@ -7219,6 +7219,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             $"Service attribution: {Services.ServiceAttributionService.HostingProcessCount} host process(es), " +
             $"{Services.ServiceAttributionService.MappedServiceCount} service(s) mapped, " +
             $"lastError=[{Services.ServiceAttributionService.LastError}]");
+        if (!Remote) Services.DiagnosticLog.Log(_detection.EventReport);   // the service reports its own
         var skips = Services.Wfp.WfpEngine.SkippedFilterReasons();
         Services.DiagnosticLog.Log(skips.Length == 0
             ? "WFP optional filters: none skipped (all requested layers accepted)"

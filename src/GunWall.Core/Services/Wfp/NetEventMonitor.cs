@@ -20,9 +20,11 @@ namespace GunWall.Services.Wfp;
 /// </summary>
 public sealed class NetEventMonitor : IDisposable
 {
+    /// <param name="Dropped">The kernel's verdict; null when the event is neither a drop
+    /// nor an allow.</param>
     public sealed record Event(
         string AppPath, string Protocol, string RemoteAddress, int RemotePort,
-        string LocalAddress, int LocalPort, bool Dropped, uint Direction);
+        int LocalPort, bool? Dropped);
 
     /// <summary>Raised for each kernel network event (background thread).</summary>
     public event Action<Event>? ConnectionEvent;
@@ -48,7 +50,7 @@ public sealed class NetEventMonitor : IDisposable
         {
             // STEP 1: turn on net-event collection (FWP_UINT32 = 1).
             var on = new FWP_VALUE0 { type = 3 /*FWP_UINT32*/, value = 1 };
-            FwpmEngineSetOption0(_engine, FWPM_ENGINE_COLLECT_NET_EVENTS, ref on);
+            uint collect = FwpmEngineSetOption0(_engine, FWPM_ENGINE_COLLECT_NET_EVENTS, ref on);
 
             // STEP 2 (the piece that was missing): tell the engine WHICH event
             // classes to collect. Drops are collected by default; we add allow,
@@ -58,9 +60,12 @@ public sealed class NetEventMonitor : IDisposable
             uint mask = FWPM_NET_EVENT_KEYWORD_CLASSIFY_ALLOW
                       | FWPM_NET_EVENT_KEYWORD_INBOUND_MCAST
                       | FWPM_NET_EVENT_KEYWORD_INBOUND_BCAST
+                      | FWPM_NET_EVENT_KEYWORD_CAPABILITY_DROP
                       | FWPM_NET_EVENT_KEYWORD_PORT_SCANNING_DROP;
             var maskVal = new FWP_VALUE0 { type = 3, value = mask };
-            FwpmEngineSetOption0(_engine, FWPM_ENGINE_NET_EVENT_MATCH_ANY_KEYWORDS, ref maskVal);
+            uint keywords = FwpmEngineSetOption0(_engine, FWPM_ENGINE_NET_EVENT_MATCH_ANY_KEYWORDS, ref maskVal);
+            if (collect != 0 || keywords != 0)
+                DiagnosticLog.Log($"Kernel events: Windows refused a setting (collect 0x{collect:X8}, keywords 0x{keywords:X8}) - allowed connections may be missing from the Packet log.");
 
             _callback = OnKernelEvent;                  // keep a strong ref
             _callbackHandle = GCHandle.Alloc(_callback); // pin against GC
@@ -72,11 +77,11 @@ public sealed class NetEventMonitor : IDisposable
                 sessionKey = Guid.Empty
             };
 
-            uint r = FwpmNetEventSubscribe0(_engine, ref sub, _callback, IntPtr.Zero, out _subHandle);
+            uint r = FwpmNetEventSubscribe1(_engine, ref sub, _callback, IntPtr.Zero, out _subHandle);
             if (r != 0)
             {
                 Cleanup();
-                System.Diagnostics.Debug.WriteLine($"NetEventSubscribe failed 0x{r:X8}");
+                DiagnosticLog.Log($"Kernel events: Windows refused the subscription (0x{r:X8}) - detection uses the connection table only.");
                 return false;
             }
 
@@ -96,26 +101,7 @@ public sealed class NetEventMonitor : IDisposable
     {
         try
         {
-            if (eventPtr == IntPtr.Zero) return;
-
-            // SAFETY: marshal ONLY the header, which sits at offset 0 of the
-            // event and whose layout (through userId) is stable. We deliberately
-            // do NOT marshal the full FWPM_NET_EVENT1 union (type + payload
-            // pointer), because that layout varies by OS version and a wrong
-            // offset there would dereference garbage and crash the process. We
-            // don't need the drop/allow distinction to raise a prompt.
-            var h = Marshal.PtrToStructure<FWPM_NET_EVENT_HEADER1>(eventPtr);
-
-            string appPath = ReadAppId(h.appId);
-            if (string.IsNullOrEmpty(appPath)) return;
-
-            string proto = h.ipProtocol switch { 6 => "TCP", 17 => "UDP", 1 => "ICMP", _ => "IP" };
-            string remote = FormatV4(h.remoteAddr);
-            string local = FormatV4(h.localAddr);
-
-            ConnectionEvent?.Invoke(new Event(
-                NtToDosPath(appPath), proto, remote, h.remotePort, local, h.localPort,
-                ReadVerdict(eventPtr), /*direction*/ 0));
+            if (Read(eventPtr) is { } e) ConnectionEvent?.Invoke(e);
         }
         catch
         {
@@ -123,44 +109,38 @@ public sealed class NetEventMonitor : IDisposable
         }
     }
 
-    /// <summary>The KERNEL's verdict on this event: true when it was dropped.
+    /// <summary>One FWPM_NET_EVENT2, or null when it names no program.
     ///
-    /// This was hardcoded to false until 0.99.102, so every event - including one
-    /// Windows Firewall or a third-party filter had just discarded - was reported
-    /// as allowed. The packet log then showed a verdict taken purely from
-    /// GunWall's own rules, which is an opinion about what GunWall would do, not
-    /// a record of what happened. That is why "watch the packet log and press
-    /// Update" could not distinguish "GunWall blocked this" from "something else
-    /// did" - the question three separate investigations turned on.
-    ///
-    /// SAFETY, because the original comment here was right to be cautious. The
-    /// full FWPM_NET_EVENT1 union is NOT marshalled: its layout varies by OS
-    /// version and a wrong offset would dereference garbage. Only the `type`
-    /// field is read - a 4-byte integer sitting immediately after the header, at
-    /// an offset this file already relies on being correct, since the same header
-    /// layout produces valid app paths, addresses and ports on this machine every
-    /// day. No pointer is followed, so the worst case is a wrong number rather
-    /// than an access violation.
-    ///
-    /// And a wrong number is refused rather than believed: anything outside the
-    /// documented enum range is treated as "not established" and reported as
-    /// not-dropped, because claiming a drop that did not happen is worse than
-    /// missing one.</summary>
-    private static bool ReadVerdict(IntPtr eventPtr)
+    /// Only the header and the type behind it are read. The payload pointer after the
+    /// type is never followed: a wrong assumption there would crash the process, while a
+    /// wrong number here is only a wrong number.</summary>
+    internal static Event? Read(IntPtr eventPtr)
     {
-        try
-        {
-            int typeOffset = Marshal.SizeOf<FWPM_NET_EVENT_HEADER1>();
-            uint type = unchecked((uint)Marshal.ReadInt32(eventPtr, typeOffset));
+        if (eventPtr == IntPtr.Zero) return null;
+        var h = Marshal.PtrToStructure<FWPM_NET_EVENT_HEADER2>(eventPtr);
+        if ((h.flags & FWPM_NET_EVENT_FLAG_APP_ID_SET) == 0) return null;   // the pointer is only valid with it
+        string appPath = ReadAppId(h.appId);
+        if (string.IsNullOrEmpty(appPath)) return null;
 
-            // FWPM_NET_EVENT_TYPE has a small, contiguous range. A value outside
-            // it means the offset assumption does not hold on this build, and the
-            // honest answer is then "unknown", not a guess.
-            if (type > FWPM_NET_EVENT_TYPE_MAX) return false;
-            return type == FWPM_NET_EVENT_TYPE_CLASSIFY_DROP;
-        }
-        catch { return false; }
+        string proto = h.ipProtocol switch { 6 => "TCP", 17 => "UDP", 1 or 58 => "ICMP", _ => "IP" };
+        const uint known = FWPM_NET_EVENT_FLAG_REMOTE_ADDR_SET | FWPM_NET_EVENT_FLAG_IP_VERSION_SET;
+        string remote = (h.flags & known) == known ? FormatAddress(h.ipVersion, h.remoteAddr) : "";
+        uint type = unchecked((uint)Marshal.ReadInt32(eventPtr, Marshal.SizeOf<FWPM_NET_EVENT_HEADER2>()));
+        int local = (h.flags & FWPM_NET_EVENT_FLAG_LOCAL_PORT_SET) != 0 ? h.localPort : 0;
+        return new Event(NtToDosPath(appPath), proto, remote, h.remotePort, local, Verdict(type));
     }
+
+    /// <summary>The KERNEL's verdict: dropped, allowed, or null for every other type.
+    /// Until 0.99.257 the type was read 88 bytes into the event, inside the header
+    /// (it is at 104, and was at 144 in the older layout), so it was not a verdict.</summary>
+    private static bool? Verdict(uint type) => type switch
+    {
+        FWPM_NET_EVENT_TYPE_CLASSIFY_DROP or FWPM_NET_EVENT_TYPE_IPSEC_KERNEL_DROP
+            or FWPM_NET_EVENT_TYPE_IPSEC_DOSP_DROP or FWPM_NET_EVENT_TYPE_CAPABILITY_DROP
+            or FWPM_NET_EVENT_TYPE_CLASSIFY_DROP_MAC => true,
+        FWPM_NET_EVENT_TYPE_CLASSIFY_ALLOW or FWPM_NET_EVENT_TYPE_CAPABILITY_ALLOW => false,
+        _ => null,
+    };
 
     private static string ReadAppId(FWP_BYTE_BLOB blob)
     {
@@ -179,14 +159,18 @@ public sealed class NetEventMonitor : IDisposable
         catch { return ""; }
     }
 
-    private static string FormatV4(byte[]? addr)
+    /// <summary>The address as text, "" when it is all zero or neither IPv4 nor IPv6. The
+    /// version was ignored until 0.99.257: 2606:4700:4700::1111 was shown as 0.71.6.38.</summary>
+    private static string FormatAddress(uint version, byte[]? addr)
     {
-        if (addr == null || addr.Length < 4) return "";
-        // IPv4 occupies the first 4 bytes in network byte order. The WFP header
-        // stores the V4 address as a UINT32 in host order inside the union, but
-        // when read as bytes the first 4 are the address octets. All-zero = none.
-        if (addr[0] == 0 && addr[1] == 0 && addr[2] == 0 && addr[3] == 0) return "";
-        return $"{addr[3]}.{addr[2]}.{addr[1]}.{addr[0]}";
+        if (addr is not { Length: 16 }) return "";
+        if (version == FWP_IP_VERSION_V6)
+        {
+            var ip = new System.Net.IPAddress(addr);
+            return ip.Equals(System.Net.IPAddress.IPv6Any) ? "" : ip.ToString();
+        }
+        if (version != FWP_IP_VERSION_V4 || (addr[0] | addr[1] | addr[2] | addr[3]) == 0) return "";
+        return $"{addr[3]}.{addr[2]}.{addr[1]}.{addr[0]}";   // a UINT32 in host order
     }
 
     // Best-effort NT (\device\harddiskvolumeN\...) -> DOS (C:\...) path mapping
@@ -227,6 +211,14 @@ public sealed class NetEventMonitor : IDisposable
         {
             try { FwpmNetEventUnsubscribe0(_engine, _subHandle); } catch { }
             _subHandle = IntPtr.Zero;
+            // Windows keeps the setting, also across a restart; 0 is its default. Left on,
+            // it would go on recording every allowed connection for nobody (0.99.257).
+            try
+            {
+                var none = new FWP_VALUE0 { type = 3, value = 0 };
+                FwpmEngineSetOption0(_engine, FWPM_ENGINE_NET_EVENT_MATCH_ANY_KEYWORDS, ref none);
+            }
+            catch { }
         }
         if (_callbackHandle.IsAllocated) _callbackHandle.Free();
         _callback = null;

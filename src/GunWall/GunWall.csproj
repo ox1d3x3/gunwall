@@ -14,7 +14,7 @@
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <AssemblyName>GunWall</AssemblyName>
     <RootNamespace>GunWall</RootNamespace>
-    <Version>0.99.256</Version>
+    <Version>0.99.257</Version>
     <Company>Ox1d3x3</Company>
     <Authors>Ox1d3x3</Authors>
     <Product>GunWall Firewall</Product>

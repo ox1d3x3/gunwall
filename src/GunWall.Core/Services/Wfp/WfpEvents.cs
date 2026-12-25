@@ -9,14 +9,14 @@ namespace GunWall.Services.Wfp;
 //  happens — including blocked attempts that never appear in the socket table
 //  and short-lived connections that polling would miss.
 //
-//  We use FwpmNetEventSubscribe0 with FWPM_NET_EVENT1, the oldest and most
-//  widely supported layout (Windows 8+), to keep the marshalling as simple and
-//  stable as possible. The callback runs on a kernel-supplied thread, so the
+//  FwpmNetEventSubscribe1 with FWPM_NET_EVENT2 (Windows 8 and later): the first
+//  version with a place for allowed connections (0.99.257). The callback runs on a kernel-supplied thread, so the
 //  managed handler must be fast, must not throw, and the delegate must be kept
 //  alive for the lifetime of the subscription (a GCHandle handles that).
 //
 //  CAUTION: every struct here is layout-sensitive. A wrong offset can crash the
-//  process from the callback. The layouts below follow the documented x64 ABI.
+//  process from the callback. Every value here was compared with fwpmtypes.h of SDK
+//  10.0.26100 by compiling against it, x64 (0.99.257).
 // =============================================================================
 
 internal static class WfpEvents
@@ -25,12 +25,12 @@ internal static class WfpEvents
 
     // FWPM_NET_EVENT_TYPE
     internal const uint FWPM_NET_EVENT_TYPE_CLASSIFY_DROP = 3;
-    /// <summary>Highest value the FWPM_NET_EVENT_TYPE enum is known to take.
-    /// Used as a sanity bound: a value above this means the offset the type is
-    /// read from does not hold on this Windows build, and the verdict is then
-    /// reported as unknown rather than guessed.</summary>
-    internal const uint FWPM_NET_EVENT_TYPE_MAX = 10;
-
+    internal const uint FWPM_NET_EVENT_TYPE_IPSEC_KERNEL_DROP = 4;
+    internal const uint FWPM_NET_EVENT_TYPE_IPSEC_DOSP_DROP = 5;
+    internal const uint FWPM_NET_EVENT_TYPE_CLASSIFY_ALLOW = 6;
+    internal const uint FWPM_NET_EVENT_TYPE_CAPABILITY_DROP = 7;
+    internal const uint FWPM_NET_EVENT_TYPE_CAPABILITY_ALLOW = 8;
+    internal const uint FWPM_NET_EVENT_TYPE_CLASSIFY_DROP_MAC = 9;
     // Engine option indices (FWPM_ENGINE_OPTION enum).
     internal const uint FWPM_ENGINE_COLLECT_NET_EVENTS = 0;     // FWPM_ENGINE_OPTION value index
     // Without setting MATCH_ANY_KEYWORDS, the engine collects almost nothing and
@@ -43,20 +43,18 @@ internal static class WfpEvents
     // collected; these add allow + inbound + port-scan visibility.
     internal const uint FWPM_NET_EVENT_KEYWORD_INBOUND_MCAST = 0x00000001;
     internal const uint FWPM_NET_EVENT_KEYWORD_INBOUND_BCAST = 0x00000002;
-    internal const uint FWPM_NET_EVENT_KEYWORD_CLASSIFY_ALLOW = 0x00000004;
-    internal const uint FWPM_NET_EVENT_KEYWORD_PORT_SCANNING_DROP = 0x00000008;
+    internal const uint FWPM_NET_EVENT_KEYWORD_CAPABILITY_DROP = 0x00000004;
+    // 0x04 and 0x08 until 0.99.257 - the two CAPABILITY keywords - so Windows was
+    // never asked for allowed connections.
+    internal const uint FWPM_NET_EVENT_KEYWORD_CLASSIFY_ALLOW = 0x00000010;
+    internal const uint FWPM_NET_EVENT_KEYWORD_PORT_SCANNING_DROP = 0x00000020;
 
-    internal const uint FWPM_NET_EVENT_KEYWORD_CLASSIFY_DROP = 0x00000002;
-
-    // AF families inside the event header flags.
-    internal const uint FWPM_NET_EVENT_FLAG_IP_PROTOCOL_SET = 0x00000001;
-    internal const uint FWPM_NET_EVENT_FLAG_LOCAL_ADDR_SET = 0x00000002;
     internal const uint FWPM_NET_EVENT_FLAG_REMOTE_ADDR_SET = 0x00000004;
-    internal const uint FWPM_NET_EVENT_FLAG_LOCAL_PORT_SET = 0x00000008;
-    internal const uint FWPM_NET_EVENT_FLAG_REMOTE_PORT_SET = 0x00000010;
     internal const uint FWPM_NET_EVENT_FLAG_APP_ID_SET = 0x00000020;
-    internal const uint FWPM_NET_EVENT_FLAG_USER_ID_SET = 0x00000040;
-    internal const uint FWPM_NET_EVENT_FLAG_IP_VERSION_SET = 0x00000080;
+    internal const uint FWPM_NET_EVENT_FLAG_LOCAL_PORT_SET = 0x00000008;
+    internal const uint FWPM_NET_EVENT_FLAG_IP_VERSION_SET = 0x00000100;
+    internal const uint FWP_IP_VERSION_V4 = 0;
+    internal const uint FWP_IP_VERSION_V6 = 1;
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct FWP_BYTE_BLOB
@@ -65,11 +63,10 @@ internal static class WfpEvents
         public IntPtr data;
     }
 
-    // FWPM_NET_EVENT_HEADER1 (we read the subset we need; trailing fields exist
-    // but we never dereference past what we declare). Layout matches the header
-    // through the address/port region used by classify-drop events.
+    // The whole of FWPM_NET_EVENT_HEADER2, 104 bytes: the event's type follows it, so a
+    // field missing at the end would move the place the type is read from.
     [StructLayout(LayoutKind.Sequential)]
-    internal struct FWPM_NET_EVENT_HEADER1
+    internal struct FWPM_NET_EVENT_HEADER2
     {
         public long timeStamp;          // FILETIME (8 bytes)
         public uint flags;              // which fields are set
@@ -77,39 +74,19 @@ internal static class WfpEvents
         public byte ipProtocol;
         public byte _pad0, _pad1, _pad2; // pad to 4-byte boundary
         // Address unions: largest member is a 16-byte IPv6 array, so each MUST
-        // be 16 bytes. (IPv4 lives in the first 4 bytes, network byte order.)
+        // be 16 bytes. (IPv4: a UINT32 in host order in the first 4 bytes.
+        // IPv6: all 16, in network order.)
         // Declaring these as 4-byte fields shifts appId/userId to wrong offsets
         // and crashes — that was the v0.11 fault.
         [MarshalAs(UnmanagedType.ByValArray, SizeConst = 16)] public byte[] localAddr;
         [MarshalAs(UnmanagedType.ByValArray, SizeConst = 16)] public byte[] remoteAddr;
         public ushort localPort;
         public ushort remotePort;
-        public byte scopeId;
-        public byte _pad3, _pad4, _pad5; // pad to pointer alignment
+        public uint scopeId;
         public FWP_BYTE_BLOB appId;     // the app path blob
         public IntPtr userId;           // SID*
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct FWPM_NET_EVENT_CLASSIFY_DROP1
-    {
-        public ushort layerId;
-        public uint filterId;
-        public ushort reauthReason;
-        public uint originalProfile;
-        public uint currentProfile;
-        public uint msFwpDirection;
-        public int isLoopback;          // BOOL
-    }
-
-    // We only need the header + type + a pointer to the classify-drop payload.
-    // FWPM_NET_EVENT1 { header; type; union { classifyDrop*; ... } }.
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct FWPM_NET_EVENT1
-    {
-        public FWPM_NET_EVENT_HEADER1 header;
-        public uint type;               // FWPM_NET_EVENT_TYPE
-        public IntPtr value;            // union pointer (classifyDrop1* when drop)
+        public uint addressFamily;      // FWP_AF
+        public IntPtr packageSid;       // SID*
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -124,7 +101,7 @@ internal static class WfpEvents
     internal delegate void FwpmNetEventCallback1(IntPtr context, IntPtr eventPtr);
 
     [DllImport(Dll)]
-    internal static extern uint FwpmNetEventSubscribe0(
+    internal static extern uint FwpmNetEventSubscribe1(
         IntPtr engineHandle,
         ref FWPM_NET_EVENT_SUBSCRIPTION0 subscription,
         FwpmNetEventCallback1 callback,
