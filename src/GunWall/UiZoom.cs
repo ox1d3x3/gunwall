@@ -74,24 +74,27 @@ public static class UiZoom
 
     /// <summary>Scales <paramref name="w"/> to the UI size when its window is created
     /// (content is set by then, also for windows built in code).</summary>
-    /// <param name="over">How much larger than the main window: <see cref="UiScale.Dialog"/>
-    /// or <see cref="UiScale.Corner"/>.</param>
-    public static void Apply(Window w, double over = UiScale.Dialog)
+    public static void Apply(Window w)
     {
-        w.SourceInitialized += (_, _) => ScaleNow(w, over);
+        w.SourceInitialized += (_, _) => ScaleNow(w);
     }
 
     /// <summary>The factor a window was scaled with; the main window's for any other.</summary>
     public static double FactorOf(Window w) => Scaled.TryGetValue(w, out var f) ? (double)f : Factor;
 
-    private static void ScaleNow(Window w, double over)
+    private static void ScaleNow(Window w)
     {
         if (Scaled.TryGetValue(w, out _)) return;
-        double f = Factor * over;
+        double f = Factor * UiScale.Dialog;
         Scaled.Add(w, f);
-        if (Math.Abs(f - 1.0) < 0.001 || w.Content is not FrameworkElement content) return;
+        if (w.Content is not FrameworkElement content) return;
         try
         {
+            // WPF lays a new window out one pixel wide first, and a Grid keeps the height its
+            // text wrapped to there until it is measured once more. A factor of exactly 1
+            // changed nothing, so nothing was: a popup 791 units high instead of 242 (0.99.253).
+            MeasureAgain(content);
+            if (Math.Abs(f - 1.0) < 0.001) return;
             content.LayoutTransform = new ScaleTransform(f, f);
             bool autoW = w.SizeToContent is SizeToContent.Width or SizeToContent.WidthAndHeight;
             bool autoH = w.SizeToContent is SizeToContent.Height or SizeToContent.WidthAndHeight;
@@ -103,5 +106,11 @@ public static class UiZoom
             if (!double.IsPositiveInfinity(w.MaxHeight)) w.MaxHeight = Math.Min(Math.Round(w.MaxHeight * f), SystemParameters.WorkArea.Height * 0.95);
         }
         catch (Exception ex) { DiagnosticLog.LogException("UiZoom.Apply", ex); }
+    }
+
+    private static void MeasureAgain(DependencyObject d)
+    {
+        (d as UIElement)?.InvalidateMeasure();
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) MeasureAgain(VisualTreeHelper.GetChild(d, i));
     }
 }

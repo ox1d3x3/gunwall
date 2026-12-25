@@ -67,7 +67,7 @@ public sealed class ToastWindow : Window
         Topmost = true;
         Focusable = false;
         WindowStartupLocation = WindowStartupLocation.Manual;
-        Width = 432;
+        Width = 400;
         SizeToContent = SizeToContent.Height;
         if (TryFindResource("UiFont") is FontFamily font) FontFamily = font;
 
@@ -83,7 +83,7 @@ public sealed class ToastWindow : Window
             { BlurRadius = 22, ShadowDepth = 4, Direction = 270, Opacity = 0.38, Color = Colors.Black },
         });
 
-        var row = new Grid { Margin = new Thickness(16, 15, 10, 16) };
+        var row = new Grid { Margin = new Thickness(14, 13, 8, 13) };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -91,12 +91,12 @@ public sealed class ToastWindow : Window
 
         var tile = new Border
         {
-            Width = 40, Height = 40, CornerRadius = new CornerRadius(10),
+            Width = 34, Height = 34, CornerRadius = new CornerRadius(9),
             Background = Res(warn ? "WarnFill" : "AccentSoft", Brushes.Transparent),
             VerticalAlignment = VerticalAlignment.Top,
             Child = new System.Windows.Shapes.Path
             {
-                Width = 20, Height = 20, Stretch = Stretch.Uniform,
+                Width = 17, Height = 17, Stretch = Stretch.Uniform,
                 Stroke = Res(warn ? "WarnText" : "BlockText", Brushes.OrangeRed),
                 StrokeThickness = 1.8, StrokeLineJoin = PenLineJoin.Round,
                 StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
@@ -105,18 +105,18 @@ public sealed class ToastWindow : Window
         };
         row.Children.Add(tile);
 
-        var words = new StackPanel { Margin = new Thickness(14, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+        var words = new StackPanel { Margin = new Thickness(12, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
         words.Children.Add(new TextBlock
         {
-            Text = title, FontSize = 14, FontWeight = FontWeights.SemiBold, LineHeight = 20,
+            Text = title, FontSize = 13, FontWeight = FontWeights.SemiBold, LineHeight = 18,
             Foreground = Res("TextPrimary", Brushes.Black), TextWrapping = TextWrapping.Wrap,
-            MaxHeight = 40, TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxHeight = 36, TextTrimming = TextTrimming.CharacterEllipsis,
         });
         if (!string.IsNullOrWhiteSpace(text))
             words.Children.Add(new TextBlock
             {
-                Text = text, FontSize = 12.5, LineHeight = 18, Margin = new Thickness(0, 3, 0, 0),
-                TextWrapping = TextWrapping.Wrap, MaxHeight = 72, TextTrimming = TextTrimming.CharacterEllipsis,
+                Text = text, FontSize = 12, LineHeight = 17, Margin = new Thickness(0, 3, 0, 0),
+                TextWrapping = TextWrapping.Wrap, MaxHeight = 68, TextTrimming = TextTrimming.CharacterEllipsis,
                 Foreground = Res("TextSecondary", Brushes.Gray),
             });
         Grid.SetColumn(words, 1);
@@ -147,7 +147,7 @@ public sealed class ToastWindow : Window
             var action = new Button
             {
                 Content = new TextBlock { Text = actionText, Style = null },   // the button's own colour and size
-                Height = 34, MinWidth = 72, Focusable = false,
+                Height = 30, MinWidth = 60, Focusable = false,
                 Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center,
             };
             if (TryFindResource("PromptSecondary") is Style look) action.Style = look;
@@ -177,7 +177,7 @@ public sealed class ToastWindow : Window
         };
         _root.Children.Add(card);
         Content = _root;
-        UiZoom.Apply(this, Services.UiScale.Corner);   // follows the UI size, like every popup
+        UiZoom.Apply(this);   // follows the UI size, like every popup
 
         _life = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Math.Max(1500, milliseconds)) };
         _life.Tick += (_, _) => Dismiss();
@@ -189,7 +189,7 @@ public sealed class ToastWindow : Window
         ContentRendered += (_, _) => Place();
         SizeChanged += (_, _) => Place();
         DpiChanged += (_, _) => Place();
-        Loaded += (_, _) => { Place(); if (Animate) CornerCard.Enter(_root); _life.Start(); };
+        Loaded += (_, _) => { Place(); if (Animate) CornerCard.Enter(this, _root); _life.Start(); };
         Closed += (_, _) => { _life.Stop(); if (_current == this) _current = null; };
     }
 

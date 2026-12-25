@@ -15,6 +15,18 @@ All notable changes to GunWall are recorded here. Format follows
 
 ---
 
+## [0.99.253] — 2026-12-25
+
+### Changed
+- The connection popup and notifications are only a little larger than before 0.99.251.
+- Popups, notifications and dialogs open more smoothly: the motion starts when the card is
+  on screen, so its beginning is no longer skipped.
+
+### Fixed
+- The connection popup no longer opens several times too tall, with a large empty space above
+  its buttons.
+- The popup and notifications sit exactly in the corner at every **UI size**.
+
 ## [0.99.252] — 2026-12-24
 
 ### Changed

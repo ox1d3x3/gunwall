@@ -112,7 +112,7 @@
                                 <Border Grid.Column="2" CornerRadius="5" Padding="8,2.5" Margin="8,0,0,0"
                                         VerticalAlignment="Center"
                                         Background="{DynamicResource InfoFill}">
-                                    <TextBlock x:Name="SignatureText" Text="Checking..." FontSize="11"
+                                    <TextBlock x:Name="SignatureText" Text="Checking..." FontSize="11.5"
                                                FontWeight="SemiBold"
                                                Foreground="{DynamicResource TextSecondary}" />
                                 </Border>

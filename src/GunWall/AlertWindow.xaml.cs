@@ -65,7 +65,7 @@ public partial class AlertWindow : Window
             QueueText.Visibility = Visibility.Visible;
         }
 
-        UiZoom.Apply(this, UiScale.Corner);   // popups follow the UI size (0.99.227)
+        UiZoom.Apply(this);   // popups follow the UI size (0.99.227)
         _info = info = info with { ProcessName = GunWall.Services.ShownName.Safe(info.ProcessName) };
         _onBlock = onBlock;
         _onAllow = onAllow;
@@ -328,7 +328,7 @@ public partial class AlertWindow : Window
     private void PlayEntrance()
     {
         if (!SystemParameters.ClientAreaAnimation) return;
-        try { CornerCard.Enter(RootGrid); }
+        try { CornerCard.Enter(this, RootGrid); }
         catch { /* an animation is never a reason to fail a prompt */ }
     }
 

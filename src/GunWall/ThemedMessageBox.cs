@@ -225,7 +225,7 @@ public sealed class ThemedMessageBox : Window
 
         Loaded += (_, _) =>
         {
-            if (SystemParameters.ClientAreaAnimation) CornerCard.Enter(root);
+            if (SystemParameters.ClientAreaAnimation) CornerCard.Enter(this, root);
             // Keyboard focus on the default button, so Enter and Space work at once.
             defaultButton?.Focus();
             Activate();

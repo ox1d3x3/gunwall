@@ -16,7 +16,8 @@ namespace GunWall;
 /// </summary>
 internal static class CornerCard
 {
-    /// <summary>Room around the card for its shadow, inside the window.</summary>
+    /// <summary>Room around the card for its shadow, inside the window. A margin lies outside
+    /// the element's own transform, so it is the same at every UI size.</summary>
     public const double Shadow = 16;
     private const double EdgeGap = 12;
 
@@ -40,13 +41,13 @@ internal static class CornerCard
         double scale = GetDpiForMonitor(monitor, 0, out uint dpi, out _) == 0 && dpi > 0 ? dpi / 96.0 : 1;
         double width = (w.ActualWidth > 0 ? w.ActualWidth : w.Width) * scale;
         double height = (w.ActualHeight > 0 ? w.ActualHeight : 200) * scale;
-        double gap = EdgeGap * scale, shadow = Shadow * UiZoom.FactorOf(w) * scale;
+        double gap = EdgeGap * scale, shadow = Shadow * scale;
 
         double left = info.Work.Right - gap - width + shadow;
         double top = info.Work.Bottom - gap - height + shadow;
         if (below != null && GetWindowRect(new WindowInteropHelper(below).Handle, out var other)
             && other.Left < left + width && other.Right > left && other.Top < top + height && other.Bottom > top)
-            top = other.Top + Shadow * UiZoom.FactorOf(below) * scale - gap - height + shadow;
+            top = other.Top + shadow - gap - height + shadow;
 
         SetWindowPos(h, IntPtr.Zero, (int)Math.Round(Math.Max(info.Work.Left, left)), (int)Math.Round(Math.Max(info.Work.Top, top)),
                      0, 0, NoSize | NoZOrder | NoActivate);
@@ -56,19 +57,28 @@ internal static class CornerCard
     // GunWall's chrome moves for longer than 200 ms, bounces, or leaves by moving.
     private static readonly KeySpline Settle = new(0.2, 0, 0, 1), Leave = new(0.4, 0, 1, 1);
 
-    /// <summary>Fades in and grows the last two percent.</summary>
-    public static void Enter(FrameworkElement card)
+    /// <summary>Fades in and grows the last two percent. Called as the window loads, but it
+    /// moves only once the window is on screen: started at once, the first popup was three
+    /// quarters visible in its first frame (0.99.253).</summary>
+    public static void Enter(Window w, FrameworkElement card)
     {
-        if (!card.IsHitTestVisible) return;   // closed before it was on screen: already leaving
-        var scale = new ScaleTransform(1, 1);
-        card.RenderTransformOrigin = new Point(0.5, 0.5);
-        card.RenderTransform = scale;
-        card.BeginAnimation(UIElement.OpacityProperty, Curve(0, 1, 180, Settle));
-        var grow = Curve(0.98, 1, 180, Settle);
-        // At rest nothing is transformed: moving text is drawn softer than still text.
-        grow.Completed += (_, _) => card.RenderTransform = Transform.Identity;
-        scale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
-        scale.BeginAnimation(ScaleTransform.ScaleYProperty, Curve(0.98, 1, 180, Settle));
+        // One picture of the card moves; otherwise its text and shadow are drawn anew each frame.
+        card.CacheMode = new BitmapCache(VisualTreeHelper.GetDpi(w).DpiScaleX * UiZoom.FactorOf(w)) { SnapsToDevicePixels = true };
+        card.Opacity = 0.01;   // not 0, which would leave that picture undrawn until the first frame
+        w.ContentRendered += (_, _) =>
+        {
+            card.Opacity = 1;
+            if (!card.IsHitTestVisible) return;   // closed before it was on screen: already leaving
+            var scale = new ScaleTransform(1, 1);
+            card.RenderTransformOrigin = new Point(0.5, 0.5);
+            card.RenderTransform = scale;
+            card.BeginAnimation(UIElement.OpacityProperty, Curve(0, 1, 180, Settle));
+            var grow = Curve(0.98, 1, 180, Settle);
+            // At rest nothing is transformed or cached: moving text is drawn softer than still text.
+            grow.Completed += (_, _) => { card.RenderTransform = Transform.Identity; card.CacheMode = null; };
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, Curve(0.98, 1, 180, Settle));
+        };
     }
 
     /// <summary>Fades out from wherever it is, and takes no more clicks.</summary>
