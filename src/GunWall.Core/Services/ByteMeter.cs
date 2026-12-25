@@ -1,9 +1,9 @@
 namespace GunWall.Services;
 
 /// <summary>Per-application byte counts from the kernel (ETW), wherever they are
-/// measured: in this process (<see cref="EtwByteMeterService"/>), or - for a window
-/// running as the signed-in user, which may not start a kernel trace - in the
-/// background service (<see cref="RemoteByteMeter"/>, 0.99.229).</summary>
+/// measured: the process that runs the engine owns the meter
+/// (<see cref="EtwByteMeterService"/>); the window reads it through the engine
+/// (<see cref="RemoteByteMeter"/>, 0.99.229), in this process or in the service.</summary>
 public interface IByteMeter
 {
     bool SessionActive { get; }
@@ -61,7 +61,7 @@ public sealed class RemoteByteMeter : IByteMeter
         {
             // Away, not refused: still wanted, so the next drain starts it.
             SessionActive = false;
-            LastError = "the background service's meter: " + ex.Message;
+            LastError = ex.Message;
             return false;
         }
     }
@@ -87,7 +87,7 @@ public sealed class RemoteByteMeter : IByteMeter
                 else
                 {
                     _wanted = false;
-                    DiagnosticLog.Log("ETW meter: the background service could not start it again; usage stays on the estimate.");
+                    DiagnosticLog.Log("ETW meter: it could not be started again; usage stays on the estimate.");
                 }
             }
             Apply(r);
@@ -104,14 +104,14 @@ public sealed class RemoteByteMeter : IByteMeter
         catch (Exception ex)
         {
             SessionActive = false;
-            LastError = "the background service's meter: " + ex.Message;
+            LastError = ex.Message;
         }
         return d;
     }
 
     private void Apply(ByteMeterReading? r)
     {
-        if (r == null) { SessionActive = false; LastError = "no answer from the background service's meter"; return; }
+        if (r == null) { SessionActive = false; LastError = "no answer from the meter"; return; }
         SessionActive = r.Active;
         EventsTotal = r.EventsTotal;
         ParseFailures = r.ParseFailures;

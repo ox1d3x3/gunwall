@@ -226,6 +226,7 @@ public sealed class ServiceEngineSession : IEngineSession
                     + $"detect errors {_detection?.DetectErrors ?? 0}, tamper watch {(_fw?.TamperWatchEnabled == true ? "on" : "off")}.");
         if (_detection != null) sb.AppendLine(_detection.EventReport);
         if (_fw != null) sb.AppendLine(_fw.HistoryReport());
+        if (_fw != null) sb.AppendLine(_fw.UploadReport());
         sb.AppendLine(_dnsObserver == null
             ? $"Service DNS watching: off (setting {(_fw?.DnsObserveSystemLookups == true ? "on" : "off")})."
             : $"Service DNS watching: {(_dnsObserver.SessionActive ? "active" : "NOT active")}, {_dnsObserver.EventsSeen:N0} events, "
@@ -332,8 +333,9 @@ public sealed class ServiceEngineSession : IEngineSession
     {
         var server = _server;
         if (server == null) return;
-        // No window to read the byte meter (0.99.229): its trace is stopped rather
-        // than left counting for nobody. The next window starts it again.
+        // No window to read the byte meter (0.99.229): its trace is stopped rather than
+        // left counting for nobody, unless the upload alerts need it. The next window
+        // starts it again.
         if (server.SessionCount == 0) _fw?.StopByteMeter();
         long now = Environment.TickCount64;
         if (_batch.Count > 0 && now - _lastFlushMs >= 250)
@@ -413,6 +415,9 @@ public sealed class ServiceEngineSession : IEngineSession
         var notices = _upkeep.Tick(conns, procs);
         foreach (var n in notices)
             DiagnosticLog.Log($"Service: {n.Title} - {n.Body}");
+        // Seen when a window opens next (0.99.261): only an upload alert, the rest is enforcement.
+        if (_server is { WindowListening: false })
+            foreach (var n in notices.Where(n => n.Program.Length > 0)) _fw.HoldNotice(n);
         if (notices.Count > 0) _server?.Push(new Remote.EngineMessage { Kind = "notice", Notices = notices }, droppable: false);
     }
 

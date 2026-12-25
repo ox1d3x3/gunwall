@@ -3375,6 +3375,27 @@
                                       Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"
                                       Checked="Pref_Changed" Unchecked="Pref_Changed"
                                       ToolTip="Every 30 seconds, confirms GunWall's filters are still installed in the kernel and re-applies any that were removed. It cannot stop a program with administrator rights from deleting them, but it makes doing so visible and short-lived." />
+                            <StackPanel Orientation="Horizontal">
+                                <CheckBox x:Name="UploadAlertCheck" Content="Tell me when a program uploads far more than usual"
+                                          Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"
+                                          Checked="Pref_Changed" Unchecked="Pref_Changed" />
+                                <gw:InfoTip Text="A notice when a program sends more than this to the internet within one hour, and more than three times its busiest hour of the last 30 days. It also counts while this window is closed, and it never blocks anything. The first 7 days are quiet while it learns. Copies inside your home network do not count. It does not see small or slow uploads, and a VPN program counts as sending everything." />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="24,4,0,6">
+                                <TextBlock Text="More than" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextPrimary}" Margin="0,0,8,0" />
+                                <ComboBox x:Name="UploadAlertCombo" AutomationProperties.Name="Upload alert above" MinWidth="110"
+                                          IsEnabled="{Binding IsChecked, ElementName=UploadAlertCheck}"
+                                          SelectionChanged="Pref_Changed">
+                                    <ComboBoxItem Content="100 MB" Tag="100" />
+                                    <ComboBoxItem Content="500 MB" Tag="500" />
+                                    <ComboBoxItem Content="1 GB" Tag="1024" />
+                                </ComboBox>
+                                <TextBlock Text="in one hour" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextPrimary}" Margin="8,0,0,0" />
+                            </StackPanel>
+                            <TextBlock x:Name="UploadAlertStatus" FontSize="11" TextWrapping="Wrap" Margin="24,0,0,8"
+                                       Foreground="{DynamicResource TextSecondary}" Visibility="Collapsed" />
                             <CheckBox x:Name="TraySingleClickCheck" Content="Open GunWall with a single tray click (double-click always works)"
                                       Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"
                                       Checked="Pref_Changed" Unchecked="Pref_Changed" />

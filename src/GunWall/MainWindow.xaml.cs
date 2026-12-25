@@ -464,6 +464,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             HashesCheck.IsChecked = _firewall.HashesEnabled;
             ExperimentalEventsCheck.IsChecked = _firewall.ExperimentalEvents;
             if (EtwMeterCheck != null) EtwMeterCheck.IsChecked = _firewall.EtwMeterEnabled;
+            UploadAlertCheck.IsChecked = _firewall.UploadAlertMB > 0;
+            UploadAlertCombo.SelectedIndex = _firewall.UploadAlertMB switch { 100 => 0, 1024 => 2, _ => 1 };
             if (FullscreenSilentCheck != null) FullscreenSilentCheck.IsChecked = _firewall.FullscreenSilent;
             if (AutoAllowCoreCheck != null) AutoAllowCoreCheck.IsChecked = _firewall.AutoAllowCoreWindows;
             if (GroupPromptsCheck != null) GroupPromptsCheck.IsChecked = _firewall.GroupPrompts;
@@ -523,7 +525,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             StartUpdateCheckLoop();
             _ = OfferFirstRunDownloadsAsync();
 
-            AboutText.Text = $"GunWall v0.99.260 - free, open-source, no telemetry. " +
+            AboutText.Text = $"GunWall v0.99.261 - free, open-source, no telemetry. " +
                              $"Your profile is saved at: {_firewall.ProfileFolder}";
 
             // Try event-driven detection (kernel net events). If it starts, it
@@ -571,6 +573,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         _ = SampleLoopAsync(_cts.Token);
         if (!Remote) _detection.StartPolling();   // the service detects for a window that uses it
         if (_engineReady) ShowPromptsQueuedByService();
+        if (_engineReady) ShowHeldNotices();
         _ = VtLoopAsync(_cts.Token);
         _ = KeepFilesLoopAsync(_cts.Token);
     }
@@ -900,7 +903,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         remote.ReloadLocal = _engineLocal.ReloadStoreFromDisk;
         remote.PrefetchLocal = _engineLocal.PrefetchStoreFromDisk;   // parsed off this thread (0.99.245)
         remote.Detected += r => ShowDetection(r, "background service");
-        remote.Notice += n => Notify(n.Level, n.Title, n.Body, n.Category);
+        remote.Notice += ShowNotice;
         remote.Disconnected += OnServiceLost;
         remote.UnlockRequested = RequestSettingsUnlock;   // Protect settings (0.99.229)
         engine.ProtectionChanged += OnProtectionChanged;
@@ -967,6 +970,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                     _engineLocal.ReloadStoreFromDisk();
                     SetEngineStatus("Engine: active");
                     OnProtectionChanged();
+                    ShowHeldNotices();
                     try { RebuildAppsList(); } catch { }
                     Services.DiagnosticLog.Log($"Engine: reconnected to the background service (attempt {attempt}).");
                     Notify("good", "Reconnected to GunWall's background service", "Everything works again.", "protection");
@@ -1256,7 +1260,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             // The service enforces for a window that uses it, and sends its notices.
             if (!Remote)
                 foreach (var n in Upkeep.Tick(snap.Conns, snap.Procs))
-                    Notify(n.Level, n.Title, n.Body, n.Category);
+                    ShowNotice(n);
             // The review window's grace period runs off the window's own detection
             // loop, which a window using the service does not have (0.99.216):
             // pending forever, an ordinary day's prompts would be grouped.
@@ -2122,7 +2126,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     // ===================================================== notification center (§13)
     /// <summary>Record a notable event in the Alerts page and bump the sidebar
     /// badge when the page isn't open. Safe to call from any UI-thread path.</summary>
-    private void Notify(string kind, string title, string detail, string cat = "general")
+    private void Notify(string kind, string title, string detail, string cat = "general", DateTime? utc = null)
     {
         // Categories the user silenced in Settings never reach the Alerts page.
         // The list comes from the service in service mode: with the service gone
@@ -2134,13 +2138,36 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         try
         {
             if (AlertsList == null) return;
-            _notifications.Insert(0, new AppNotification { Kind = kind, Title = title, Detail = detail });
+            _notifications.Insert(0, new AppNotification { Kind = kind, Title = title, Detail = detail, Time = utc?.ToLocalTime() ?? DateTime.Now });
             while (_notifications.Count > MaxNotifications)
                 _notifications.RemoveAt(_notifications.Count - 1);
             if (!_alertsVisible) _unreadNotifications++;
             RefreshAlertsBadge();
         }
         catch { /* notifications must never break the caller */ }
+    }
+
+    /// <summary>What the enforcement wants the user told. One about a program also comes up
+    /// in the corner (0.99.261), except over a full-screen app when popups wait for that.</summary>
+    private void ShowNotice(UpkeepNotice n)
+    {
+        Notify(n.Level, n.Title, n.Body, n.Category, n.Utc);
+        if (n.Program.Length == 0) return;
+        try
+        {
+            if (_firewall.FullscreenSilent && Services.FullscreenDetector.IsFullscreenAppActive()) return;
+            ToastWindow.Show(n.Title, n.Body, n.Level, onClick: () => OpenAt("Alerts"),
+                             actionText: "Show", onAction: () => RevealApp(n.Program));
+        }
+        catch (Exception ex) { Services.DiagnosticLog.LogException("ShowNotice", ex); }
+    }
+
+    /// <summary>Upload alerts the background service raised while no window was open.</summary>
+    private void ShowHeldNotices()
+    {
+        if (!Remote) return;
+        try { foreach (var n in _firewall.TakeHeldNotices()) ShowNotice(n); }
+        catch (Exception ex) { Services.DiagnosticLog.LogException("ShowHeldNotices", ex); }
     }
 
     private void RefreshAlertsBadge()
@@ -2897,6 +2924,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private void UpdateHealthCard()
     {
         using var _perf = PerfMonitor.Measure("UpdateHealthCard");
+        UploadAlertStatus.Text = _firewall.UploadAlertState;
+        UploadAlertStatus.Visibility = UploadAlertStatus.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (HealthPipeline == null) return;
 
         HealthPipeline.Text =
@@ -2962,7 +2991,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         try
         {
-            _etwMeter ??= Remote ? new RemoteByteMeter(() => _firewall) : new EtwByteMeterService();
+            // Through the engine in the portable copy too (0.99.261): it shares the one
+            // kernel session with the upload alerts.
+            _etwMeter ??= new RemoteByteMeter(() => _firewall);
             _etwDegraded = false;
             _etwIdleTicks = 0;
             _etwLastEvents = 0;
@@ -3234,7 +3265,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     /// nowhere else.</summary>
     private async void HistoryClear_Click(object sender, RoutedEventArgs e)
     {
-        if (ThemedMessageBox.Show("Delete the whole connection history? This cannot be undone.", "Clear history",
+        if (ThemedMessageBox.Show("Delete the whole connection history? This cannot be undone."
+                + (_firewall.UploadAlertMB > 0 ? " Upload alerts start learning again for 7 days." : ""), "Clear history",
                 MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
         try { await _firewall.ClearHistoryAsync(); }
         catch (Services.Remote.SettingsLockedException) { }
@@ -7397,7 +7429,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             $"Service attribution: {Services.ServiceAttributionService.HostingProcessCount} host process(es), " +
             $"{Services.ServiceAttributionService.MappedServiceCount} service(s) mapped, " +
             $"lastError=[{Services.ServiceAttributionService.LastError}]");
-        if (!Remote) Services.DiagnosticLog.Log(_detection.EventReport + " " + _engineLocal.HistoryReport());   // the service reports its own
+        if (!Remote) Services.DiagnosticLog.Log(_detection.EventReport + " " + _engineLocal.HistoryReport() + " " + _engineLocal.UploadReport());   // the service reports its own
         var skips = Services.Wfp.WfpEngine.SkippedFilterReasons();
         Services.DiagnosticLog.Log(skips.Length == 0
             ? "WFP optional filters: none skipped (all requested layers accepted)"
@@ -10406,6 +10438,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             int.TryParse(pti.Tag?.ToString(), out int secs))
             if (secs != _firewall.PopupTimeoutSeconds)
                 _firewall.SetPopupTimeoutSeconds(secs);
+        // The same for the upload alerts (0.99.261): only off or a higher limit is looser.
+        int upload = UploadAlertCheck?.IsChecked == true && UploadAlertCombo?.SelectedItem is ComboBoxItem uai
+                     && int.TryParse(uai.Tag?.ToString(), out int uav) ? uav : 0;
+        if (upload > 0 && (_firewall.UploadAlertMB <= 0 || upload < _firewall.UploadAlertMB)) _firewall.TightenUploadAlertMB(upload);
+        else if (upload != _firewall.UploadAlertMB) _firewall.SetUploadAlertMB(upload);
         if (PopupDefaultCombo?.SelectedItem is ComboBoxItem pdi)
             // Fallback is "block": if the tag is ever missing, fail closed.
             _firewall.SetPopupDefaultAllow((pdi.Tag?.ToString() ?? "block") == "allow");

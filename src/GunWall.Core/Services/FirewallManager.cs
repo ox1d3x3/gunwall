@@ -4444,18 +4444,106 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
     // profile has no history of its own and may not open the folder.
     private ConnectionHistory? _history;
 
-    public void StartHistory() => _history ??= new ConnectionHistory(_store.ProfileFolder,
-        ip => GeoIpActive ? _geo.Lookup(ip) : default);
+    public void StartHistory()
+    {
+        _history ??= new ConnectionHistory(_store.ProfileFolder, ip => GeoIpActive ? _geo.Lookup(ip) : default);
+        _uploads ??= new UploadWatch(_store.ProfileFolder);
+    }
 
     public bool HistoryRecording => _history?.Recording ?? false;
     public int HistoryDays => _history?.Days ?? 30;
     public void SetHistoryRecording(bool on) => _history?.SetRecording(on);
     public void SetHistoryDays(int days) => _history?.SetDays(days);
-    public System.Threading.Tasks.Task ClearHistoryAsync() => _history?.ClearAsync() ?? System.Threading.Tasks.Task.CompletedTask;
+    public System.Threading.Tasks.Task ClearHistoryAsync()
+    {
+        bool forgotten = _uploads?.Forget() ?? true;   // what programs sent goes with it (0.99.261)
+        var cleared = _history?.ClearAsync() ?? System.Threading.Tasks.Task.CompletedTask;
+        return forgotten ? cleared : cleared.ContinueWith(t =>
+        {
+            t.GetAwaiter().GetResult();
+            throw new System.IO.IOException("What programs normally send could not be deleted. Try again in a moment.");
+        }, System.Threading.Tasks.TaskScheduler.Default);
+    }
     public System.Threading.Tasks.Task<HistoryResult> SearchHistoryAsync(HistoryQuery query) =>
         _history?.SearchAsync(query) ?? System.Threading.Tasks.Task.FromResult(new HistoryResult());
     public void RecordHistory(PacketVerdict p, string address, int port) => _history?.Record(p, address, port);
     public string HistoryReport() => _history?.Report() ?? "History: not available in this process.";
+
+    // -------------------------------------------------- upload alerts (0.99.261)
+    public static readonly int[] UploadAlertChoices = { 100, 500, 1024 };
+    private const int MaxHeldNotices = 20;
+    private const long MeterRetryMs = 10 * 60_000;
+    private UploadWatch? _uploads;
+    private readonly List<UpkeepNotice> _held = new();
+    private long? _meterTriedMs;
+
+    public int UploadAlertMB => _data.UploadAlertMB;
+
+    public string UploadAlertState =>
+        _data.UploadAlertMB <= 0 || _uploads == null ? ""
+        : _byteMeter is { SessionActive: true } or null ? _uploads.State(DateTime.UtcNow)
+        : $"Uploads cannot be measured now ({_byteMeter.LastError}). Tried again every 10 minutes.";
+
+    public void SetUploadAlertMB(int mb)
+    {
+        if (mb != 0 && Array.IndexOf(UploadAlertChoices, mb) < 0) throw new ArgumentException("not one of the offered limits");
+        if (mb == _data.UploadAlertMB) return;
+        _data.UploadAlertMB = mb;
+        SaveStore();
+        DiagnosticLog.Log(mb > 0 ? $"Upload alerts: on, above {mb} MB in one hour." : "Upload alerts: off.");
+    }
+
+    public void TightenUploadAlertMB(int mb)
+    {
+        int now = _data.UploadAlertMB;
+        if (mb <= 0 || (now > 0 && mb > now)) throw new InvalidOperationException("this limit is looser than the current one");
+        SetUploadAlertMB(mb);
+    }
+
+    /// <summary>Once a second, with the other upkeep. The setting is read each time and not
+    /// followed from its setter: a reset, an import and a restore change it as well.</summary>
+    public List<UpkeepNotice> WatchUploads(Dictionary<int, (string Name, string Path)> procs, long nowMs)
+    {
+        var none = new Dictionary<uint, long>();
+        if (_uploads == null) return new();
+        if (_data.UploadAlertMB <= 0)
+        {
+            if (_byteMeter is { ForUploads: true } unused)
+            {
+                unused.ForUploads = false;
+                unused.DrainSent();
+                if (!unused.ForWindow) unused.Stop();
+            }
+            _meterTriedMs = null;
+            return _uploads.Tick(0, none, procs, nowMs, DateTime.UtcNow);
+        }
+        var m = _byteMeter ??= new EtwByteMeterService();
+        m.ForUploads = true;
+        if (!m.SessionActive && (_meterTriedMs == null || nowMs - _meterTriedMs >= MeterRetryMs))
+        {
+            _meterTriedMs = nowMs;
+            m.Start();
+        }
+        return _uploads.Tick(_data.UploadAlertMB, m.DrainSent(), procs, nowMs, DateTime.UtcNow);
+    }
+
+    /// <summary>Keeps a notice for the window that opens next.</summary>
+    public void HoldNotice(UpkeepNotice n)
+    {
+        if (_held.Count >= MaxHeldNotices) _held.RemoveAt(0);
+        _held.Add(n);
+    }
+
+    public List<UpkeepNotice> TakeHeldNotices()
+    {
+        var list = _held.ToList();
+        _held.Clear();
+        return list;
+    }
+
+    public string UploadReport() => _data.UploadAlertMB <= 0 ? "Upload alerts: off."
+        : $"Upload alerts: above {_data.UploadAlertMB} MB in one hour, meter {(_byteMeter?.SessionActive == true ? "active" : $"NOT active [{_byteMeter?.LastError}]")}, "
+          + $"{_byteMeter?.EventsTotal ?? 0:N0} events, {_byteMeter?.ParseFailures ?? 0} parse failures. {_uploads?.Report(DateTime.UtcNow)}";
 
     public string PacketLogPath => System.IO.Path.Combine(_store.ProfileFolder, "packets.csv");
 
@@ -5772,18 +5860,23 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         DiagnosticLog.Log("Upgrade marker consumed; the first-run database offer will not be shown.");
     }
 
-    // The window's byte meter, in this process (the service, for a window that uses it).
+    // The one byte meter of the process that runs the engine, read by the window and by the
+    // upload alerts (0.99.261). A second one would end the first: they share a session name.
     private EtwByteMeterService? _byteMeter;
 
     public bool StartByteMeter()
     {
-        _byteMeter ??= new EtwByteMeterService();
-        return _byteMeter.SessionActive || _byteMeter.Start();
+        var m = _byteMeter ??= new EtwByteMeterService();
+        if (!m.ForWindow) m.Drain();   // counted before this window was there
+        m.ForWindow = true;
+        return m.ForWindow = m.SessionActive || m.Start();
     }
 
     public void StopByteMeter()
     {
-        if (_byteMeter is { SessionActive: true } m) m.Stop();
+        if (_byteMeter is not { } m) return;
+        m.ForWindow = false;
+        if (m.SessionActive && !m.ForUploads) m.Stop();
     }
 
     public ByteMeterReading DrainByteMeter()
@@ -5792,7 +5885,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         if (m == null) return new ByteMeterReading(false, 0, 0, "not started", new List<PidBytes>());
         var bytes = new List<PidBytes>();
         foreach (var (pid, v) in m.Drain()) bytes.Add(new PidBytes(pid, v.Down, v.Up));
-        return new ByteMeterReading(m.SessionActive, m.EventsTotal, m.ParseFailures, m.LastError, bytes);
+        return new ByteMeterReading(m.SessionActive && m.ForWindow, m.EventsTotal, m.ParseFailures, m.LastError, bytes);
     }
 
     public List<GeoAnswer> LookupGeo(List<string> addresses)
@@ -5827,6 +5920,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
     public void Dispose()
     {
         _disposed = true;
+        _uploads?.Close(DateTime.UtcNow);
         _history?.Dispose();   // its last write, while locations can still be looked up
         foreach (var t in _tempTimers.Values) { try { t.Dispose(); } catch { } }
         _tempTimers.Clear();

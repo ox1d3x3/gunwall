@@ -15,6 +15,16 @@ All notable changes to GunWall are recorded here. Format follows
 
 ---
 
+## [0.99.261] — 2026-12-25
+
+### Added
+- **Upload alerts**: a notice when a program sends more than 100 MB, 500 MB or 1 GB to the
+  internet within one hour and more than three times its busiest hour of the last 30 days.
+  Off by default (Settings, Preferences). It also counts while the window is closed, stays
+  quiet for the first 7 days, ignores the home network and never blocks anything.
+
+---
+
 ## [0.99.260] — 2026-12-25
 
 ### Added

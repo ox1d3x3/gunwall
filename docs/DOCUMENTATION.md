@@ -548,7 +548,8 @@ recorded also while GunWall's window is closed.
   direction, network, first and last time, reason and file.
 - **Keep for** 7, 30 or 90 days; older days are deleted. At most 100 MB is kept, the oldest
   day going first, and 25 MB a day. The page says when something was left out.
-- **Clear history** deletes everything. **Stop recording** keeps what is there.
+- **Clear history** deletes everything, also what the upload alerts learned. **Stop recording**
+  keeps what is there.
 - It is stored in `C:\ProgramData\GunWall\history`, which only Windows and administrators can
   open, and never goes into a diagnostics export, a profile or a backup. Anyone who can open
   GunWall at this PC's screen can read it, including what other Windows users' programs did;
@@ -665,6 +666,7 @@ notifications.
 |---|---|
 | Start minimized to tray | GunWall starts hidden |
 | Watch for tampering with the firewall's filters | Detects and restores filters removed by other software |
+| **Tell me when a program uploads far more than usual** | Off by default. See *Upload alerts* below |
 | Open GunWall with a single tray click | Double-click always works regardless |
 | UI size | 50% to 150%; 100% by default (more compact than before 0.99.219, when 100% was larger). Also **Ctrl + mouse wheel**, **Ctrl + plus / minus**, and **Ctrl + 0** for the default, anywhere in the app |
 | App icon size | Small, Medium (default) or Large icons in the Applications list |
@@ -679,6 +681,28 @@ notifications.
 | Keep window always on top | |
 | Keep a SHA-256 hash with each rule | A blocked program stays blocked when the same file is copied or moved to another folder. An update to an allowed program is not reported |
 | Experimental options | Precise per-app data metering (ETW), and kernel event detection |
+
+**Upload alerts** — a notice when a program sends more than the limit (100 MB, 500 MB or 1 GB)
+to the internet within one hour, and more than three times its busiest hour of the last 30
+days. **Show** opens the program on the Applications page, where you can block it.
+
+- The first 7 days are quiet: GunWall learns what each program normally sends. The line below
+  the setting says until when.
+- A large upload becomes part of what is normal, so a daily backup is reported once. There is
+  at most one notice per program in 24 hours.
+- It also counts while the window is closed, when the background service runs protection. You
+  see the notice when you open GunWall, unless Windows restarted in between.
+- Copies inside your home network do not count. It never blocks anything by itself.
+- What it does not see: uploads below the limit, and slow ones spread over many hours. A VPN
+  program counts as sending everything, and `svchost` as one program for many Windows services.
+  An upload that a restart of Windows cuts in two counts as two smaller ones. A home with
+  several IPv6 networks, or public IPv4 addresses inside, counts as internet.
+- The setting is part of the profile: importing one, or restoring a backup, made while the alerts
+  were off switches them off and deletes what they learned.
+- One number per program and day is kept in `C:\ProgramData\GunWall\history` for 30 days. Only
+  Windows and administrators can open that folder, and it never goes into a diagnostics export, a
+  profile or a backup. Switching the alerts off or **Clear history** deletes it.
+- With **Protect settings** on, switching them off or raising the limit asks for approval.
 
 Also in **Preferences**:
 
@@ -766,8 +790,8 @@ again.
 - **Remove all GunWall filtering** — removes every filter and clears your rules,
   blocklists and app decisions, which also turns protection off. Your settings,
   notes, colours, saved profiles, VirusTotal key and custom blocklist path are kept
-- **Reset settings to defaults** — preferences only, and history recording stops; **your rules, blocklists
-  and recorded history are kept**
+- **Reset settings to defaults** — preferences only; history recording stops, and the upload alerts are
+  switched off, which deletes what they learned. **Your rules, blocklists and recorded history are kept**
 
 ---
 

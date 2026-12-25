@@ -128,12 +128,13 @@ the icon cache (`Services/IconService.cs`) are in `src/GunWall`; the rest are in
 | `Services/EngineUpkeep.cs` | Enforcement on live connections, shared by the window and the background service: direct-connection (P2P) blocks, blocked-domain blocks, per-app access rules, and the tamper watch. Returns what the user should be told; the window shows it, the service logs it. |
 | `Services/DetectionHost.cs` | Runs detection: the 300 ms connection-table poll, kernel event subscription and its crash guard (`EventCrashGuard`). Hands every decision to one engine thread - the window's today, a service's later. |
 | `Services/ConnectionHistory.cs` | The connection history (0.99.258): counts connections in memory on the engine thread, writes one text file per UTC day from a timer, keeps the limits, searches. Owns the `history` folder (SYSTEM and administrators only) and its settings, which are not in the profile. |
+| `Services/UploadWatch.cs` | Upload alerts (0.99.261): bytes per minute and program for two hours in memory, the busiest finished hour per day for 30 days in `history\uploads.txt`, and the rule. Called once a second from `EngineUpkeep`. |
 | `Services/SecurityCheck.cs` | The Security page's check card and the Overview's line (0.99.260): a pure function from facts to lines, where null means "not known" and is never fine. The window reads the facts when a page opens or something changes, and its buttons use the existing switches. |
 | `Services/UpdateService.cs`, `ReleaseSignature.cs` | The update check and download (0.99.259): the `.sig` file of a release is verified (ECDSA P-256, two built-in public keys), must name the release's version, and is the only source of the checksum the installer is compared with. |
 | `Services/ConnectionDetector.cs` | The approval pipeline: which apps to prompt for, monitoring-mode seeding, Packet Log verdicts (including drops by other software), country/ASN reactions. The window only displays its results. |
 | `Services/AppRuleEngine.cs` | Pure, testable first-match-wins evaluator plus the IP scope classifier. |
 | `Services/DnsResolver.cs`, `DnsMessage.cs` | Resolver, DoH transport, blocklists, CNAME-chain inspection, wire-format parsing. |
-| `Services/EtwByteMeterService.cs` | Real-time ETW session against the kernel network provider. |
+| `Services/EtwByteMeterService.cs` | Real-time ETW session against the kernel network provider. One per process that runs the engine, owned by `FirewallManager`, with a separate count for each of its two readers: the window and the upload alerts. |
 | `Services/GeoIpService.cs`, `GeoData.cs` | Country and ASN attribution, local database or self-hosted API. |
 | `Services/NetworkMonitor.cs`, `ConnectionService.cs` | Live connection tables and throughput. |
 | `Services/ServiceAttributionService.cs` | Maps process identifiers to the Windows services they host. |
@@ -321,6 +322,11 @@ The measured engine is opt-in because it is the most delicate interop in the
 project. A watchdog degrades to the estimate if the session stops producing
 events while traffic is flowing, so a metering failure can never blank the usage
 data, and the interface always states which engine produced the numbers.
+
+The upload alerts use the measured engine only, whether or not the option is on for the
+window. They count sends whose destination address in the event is on the internet: not
+loopback, private, link-local, multicast or broadcast, and not an IPv6 address in the same
+/64 as this PC. The estimate is never used for them: it cannot say which program sent.
 
 ---
 

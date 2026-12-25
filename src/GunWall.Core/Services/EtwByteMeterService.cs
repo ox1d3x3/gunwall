@@ -28,6 +28,10 @@ namespace GunWall.Services;
 //  UINT32s of the payload for every one of them):
 //    TCP  v4: 10 = send, 11 = recv        TCP  v6: 26 = send, 27 = recv
 //    UDP  v4: 42 = send, 43 = recv        UDP  v6: 58 = send, 59 = recv
+//  Then the destination and the source address: 4 bytes each for IPv4, 16 for IPv6
+//  (manifest template: PID, size, daddr, saddr, dport, sport). win:IPv4 is declared
+//  with the first part of the address in the low-order byte, so a.b.c.d lies in
+//  memory in reading order.
 //
 //  References:
 //    https://learn.microsoft.com/windows/win32/api/evntrace/
@@ -62,6 +66,11 @@ public sealed class EtwByteMeterService : IDisposable, IByteMeter
     private static readonly Dictionary<uint, (long Down, long Up)> s_empty = new();
     private readonly object _gate = new();
     private Dictionary<uint, (long Down, long Up)> _byPid = new();
+    private Dictionary<uint, long> _sent = new();   // to the internet only, for the upload alerts
+
+    // Two readers with a count each (0.99.261): the window empties its own every second,
+    // and nothing is counted for a reader that is not there.
+    public volatile bool ForWindow, ForUploads;
     private long _eventsTotal;
     private long _parseFailures;
 
@@ -81,6 +90,7 @@ public sealed class EtwByteMeterService : IDisposable, IByteMeter
     public bool Start()
     {
         if (SessionActive) return true;
+        Stop();   // what is left of a session that ended by itself
         try
         {
             // A previous GunWall instance that crashed leaves the named session
@@ -192,6 +202,17 @@ public sealed class EtwByteMeterService : IDisposable, IByteMeter
         }
     }
 
+    /// <summary>Bytes sent to the internet since the last call, by process id.</summary>
+    public Dictionary<uint, long> DrainSent()
+    {
+        lock (_gate)
+        {
+            var full = _sent;
+            _sent = new Dictionary<uint, long>();
+            return full;
+        }
+    }
+
     public void Dispose() => Stop();
 
     // ======================================================================
@@ -223,6 +244,74 @@ public sealed class EtwByteMeterService : IDisposable, IByteMeter
 
     private bool _firstEventLogged;
 
+    private bool _firstSentLogged;
+    private readonly byte[] _payload = new byte[40];   // one thread delivers the events
+
+    /// <summary>One event of the provider.</summary>
+    internal void Count(ushort id, IntPtr data, int length)
+    {
+        bool isSend = id is 10 or 26 or 42 or 58;
+        bool isRecv = id is 11 or 27 or 43 or 59;
+        if (!isSend && !isRecv) return;
+
+        // Payload begins: UINT32 PID, UINT32 size - identical for all eight IDs.
+        if (length < 8 || data == IntPtr.Zero)
+        {
+            Interlocked.Increment(ref _parseFailures);
+            return;
+        }
+        uint pid = (uint)Marshal.ReadInt32(data, 0);
+        uint size = (uint)Marshal.ReadInt32(data, 4);
+        if (pid == 0 || size == 0) return;
+
+        Interlocked.Increment(ref _eventsTotal);
+        if (!_firstEventLogged)
+        {
+            _firstEventLogged = true;
+            DiagnosticLog.Log($"ETW meter: first event received (id {id}, pid {pid}, {size} bytes)");
+        }
+
+        bool internet = false;
+        if (isSend && ForUploads)
+        {
+            int n = Math.Min(length, _payload.Length);
+            Marshal.Copy(data, _payload, 0, n);
+            internet = ToInternet(_payload.AsSpan(0, n), v6: id is 26 or 58);
+            if (internet && !_firstSentLogged)
+            {
+                // Two parts of the address are enough to see that it is read the right way round.
+                _firstSentLogged = true;
+                DiagnosticLog.Log(id is 26 or 58 ? "Upload alerts: first upload to the internet counted (IPv6)"
+                    : $"Upload alerts: first upload to the internet counted (to {_payload[8]}.{_payload[9]}.x.x)");
+            }
+        }
+
+        lock (_gate)
+        {
+            if (ForWindow)
+            {
+                _byPid.TryGetValue(pid, out var cur);
+                _byPid[pid] = isRecv ? (cur.Down + size, cur.Up) : (cur.Down, cur.Up + size);
+            }
+            if (internet) _sent[pid] = _sent.GetValueOrDefault(pid) + size;
+        }
+    }
+
+    /// <summary>Whether a send event's destination is on the internet: not this PC, the home
+    /// network, a broadcast or multicast. A device at home can have a public IPv6 address;
+    /// it shares the first half of this PC's own.</summary>
+    internal static bool ToInternet(ReadOnlySpan<byte> payload, bool v6)
+    {
+        if (payload.Length < (v6 ? 40 : 12)) return false;
+        var to = payload.Slice(8, v6 ? 16 : 4);
+        if (v6)
+        {
+            if (to[0] == 0xff || to[..8].SequenceEqual(payload.Slice(24, 8))) return false;
+        }
+        else if (to[0] >= 224) return false;
+        return !NetworkStatsService.IsLocalOrPrivate(to);
+    }
+
     /// <summary>ETW dispatch callback — kernel-adjacent thread; never throw.</summary>
     private void OnEventRecord(ref EVENT_RECORD rec)
     {
@@ -230,33 +319,7 @@ public sealed class EtwByteMeterService : IDisposable, IByteMeter
         {
             if (rec.ProviderId != ProviderId) return;
 
-            ushort id = rec.EventId;
-            bool isSend = id is 10 or 26 or 42 or 58;
-            bool isRecv = id is 11 or 27 or 43 or 59;
-            if (!isSend && !isRecv) return;
-
-            // Payload begins: UINT32 PID, UINT32 size — identical for all eight IDs.
-            if (rec.UserDataLength < 8 || rec.UserData == IntPtr.Zero)
-            {
-                Interlocked.Increment(ref _parseFailures);
-                return;
-            }
-            uint pid = (uint)Marshal.ReadInt32(rec.UserData, 0);
-            uint size = (uint)Marshal.ReadInt32(rec.UserData, 4);
-            if (pid == 0 || size == 0) return;
-
-            Interlocked.Increment(ref _eventsTotal);
-            if (!_firstEventLogged)
-            {
-                _firstEventLogged = true;
-                DiagnosticLog.Log($"ETW meter: first event received (id {id}, pid {pid}, {size} bytes)");
-            }
-
-            lock (_gate)
-            {
-                _byPid.TryGetValue(pid, out var cur);
-                _byPid[pid] = isRecv ? (cur.Down + size, cur.Up) : (cur.Down, cur.Up + size);
-            }
+            Count(rec.EventId, rec.UserData, rec.UserDataLength);
         }
         catch
         {

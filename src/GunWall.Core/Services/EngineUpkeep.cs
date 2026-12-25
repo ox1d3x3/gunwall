@@ -19,11 +19,17 @@ public interface IUpkeepPolicy
     IReadOnlyCollection<AppAccessPolicy> ActiveAccessPolicies { get; }
     AppAccessPolicy? GetAccessPolicy(string exePath);
     bool AddAccessReactiveBlock(string exePath, string remoteIp);
+    /// <summary>Programs that just sent far more than they normally do (0.99.261).</summary>
+    List<UpkeepNotice> WatchUploads(Dictionary<int, (string Name, string Path)> procs, long nowMs);
 }
 
 /// <summary>Something the user should be told. The window shows it as a
 /// notification; the background service writes it to the log.</summary>
-public sealed record UpkeepNotice(string Level, string Title, string Body, string Category = "security");
+/// <param name="Program">The program to show, for a notice that also comes up in the corner
+/// (0.99.261); "" for one that is only listed on Alerts.</param>
+/// <param name="Utc">When it happened, for a notice that may reach the window later.</param>
+public sealed record UpkeepNotice(string Level, string Title, string Body, string Category = "security",
+                                  string Program = "", DateTime? Utc = null);
 
 /// <summary>
 /// The enforcement that runs on live connections, beside the approval prompts
@@ -120,6 +126,7 @@ public sealed class EngineUpkeep
         EnforceBlockedDomains(conns, notices);
         TamperWatchTick(nowMs, notices);
         EnforceAccessPolicies(conns, procs, notices);
+        notices.AddRange(_fw.WatchUploads(procs, nowMs));
         return notices;
     }
 

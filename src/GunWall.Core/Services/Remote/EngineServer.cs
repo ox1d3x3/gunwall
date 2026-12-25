@@ -80,6 +80,11 @@ public sealed class EngineServer : IDisposable
     /// <summary>Connections open now (the bench).</summary>
     public int SessionCount { get { lock (_gate) return _sessions.Count; } }
 
+    /// <summary>A GunWall window shows what is pushed (0.99.261): it is the installed one at
+    /// this PC's screen, and it has asked for the notices it missed. Another program on the
+    /// pipe, or a window still starting, would swallow a notice that is said only once.</summary>
+    public bool WindowListening { get { lock (_gate) return _sessions.Any(s => s.Listening); } }
+
     public void Start()
     {
         _accept = new Thread(AcceptLoop) { IsBackground = true, Name = "GunWall engine pipe" };
@@ -339,6 +344,8 @@ public sealed class EngineServer : IDisposable
         /// <summary>The hello reply is queued: pushes may follow it (0.99.226).</summary>
         public bool Open => _open;
         private volatile bool _open;
+        public bool Listening => _listening && Volatile.Read(ref _closed) == 0;
+        private volatile bool _listening;
 
         public Session(EngineServer server, NamedPipeServerStream pipe, EngineCaller caller)
         {
@@ -416,6 +423,8 @@ public sealed class EngineServer : IDisposable
                     var m = EngineWire.Read(_pipe);
                     if (m == null) break;
                     if (m.Kind != "call") break;   // anything else is a confused or hostile client
+                    // Before the call: what is raised while it runs is pushed, not held again.
+                    if (m.Member == nameof(IEngine.TakeHeldNotices) && _caller is { Verified: true, InConsoleSession: true }) _listening = true;
                     // A download runs beside the session's other calls (0.99.234.3); a
                     // few at most, so a client cannot fan out the thread pool.
                     if (IsLongCall(m) && Interlocked.Increment(ref _longCalls) <= MaxLongCalls)

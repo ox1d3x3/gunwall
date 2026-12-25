@@ -7,7 +7,7 @@
 
 </div>
 
-# GunWall 0.99.260 — public beta
+# GunWall 0.99.261 — public beta
 
 A zero-trust application firewall for Windows 11, built on the Windows Filtering
 Platform. Free, MIT-licensed, no telemetry.
@@ -16,8 +16,8 @@ Platform. Free, MIT-licensed, no telemetry.
 
 | File | Use |
 |---|---|
-| `GunWall-0.99.260-setup.exe` | **Recommended.** Installs, upgrades in place keeping your rules, and its uninstaller removes every GunWall filter before deleting anything |
-| `GunWall-0.99.260-setup.exe.sig` | Signature for GunWall's own updater. You do not need it |
+| `GunWall-0.99.261-setup.exe` | **Recommended.** Installs, upgrades in place keeping your rules, and its uninstaller removes every GunWall filter before deleting anything |
+| `GunWall-0.99.261-setup.exe.sig` | Signature for GunWall's own updater. You do not need it |
 | `GunWall.exe` | Portable. Create `portable.txt` beside it to keep the data next to the executable |
 
 Each release lists the SHA-256 of every file. Check yours with
@@ -31,7 +31,7 @@ this version first writes to them it saves the profile as
 saved by an earlier version is encrypted on first start; an older build started
 afterwards cannot read it and needs the key entered again.
 
-## New in 0.99.235 to 0.99.260
+## New in 0.99.235 to 0.99.261
 
 - A live **Traffic map**: countries shaded by the data exchanged with them, a line to
   each busy country with download and upload streaks moving along it, and a hover
@@ -53,6 +53,9 @@ afterwards cannot read it and needs the key entered again.
   with search. Off until you start it; kept on this PC only, for 7, 30 or 90 days.
 - **Security check**: one card on the Security page says what protects this PC and is off, with
   a button to turn it on. The Overview shows the result in one line.
+- **Upload alerts**: a notice when a program sends far more to the internet than it normally
+  does, also while the window is closed. Off until you switch it on in Settings; quiet for the
+  first 7 days while it learns.
 - The popup says how many other programs are waiting. Popup and notifications are easy to
   read on high-resolution screens and open with a smooth motion.
 - Sharp on every monitor, also when monitors use different scales.

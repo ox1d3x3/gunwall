@@ -79,6 +79,15 @@ public interface IEngine
     /// <summary>What programs connected to. A method, never a property: the service answers
     /// a property to anyone the pipe lets in.</summary>
     [EngineAccess(Access.Private)] System.Threading.Tasks.Task<HistoryResult> SearchHistoryAsync(HistoryQuery query);
+    /// <summary>Upload alerts (0.99.261): the limit in MB per hour, 0 while they are off.</summary>
+    [EngineAccess(Access.Read)] int UploadAlertMB { get; }
+    /// <summary>What they are doing now, in one line; "" while they are off.</summary>
+    [EngineAccess(Access.Read)] string UploadAlertState { get; }
+    [EngineAccess(Access.Loosen)] void SetUploadAlertMB(int mb);
+    /// <summary>Switches them on or lowers the limit; refuses anything looser.</summary>
+    [EngineAccess(Access.Tighten)] void TightenUploadAlertMB(int mb);
+    /// <summary>Upload alerts raised while no window was open, handed over once.</summary>
+    [EngineAccess(Access.Preference)] List<UpkeepNotice> TakeHeldNotices();
     [EngineAccess(Access.Preference)] void ClearReviewWindowPending(string why);
     [EngineAccess(Access.Preference)] void ClearStalePendingUpdate();
     [EngineAccess(Access.Loosen)] void ClearStore();

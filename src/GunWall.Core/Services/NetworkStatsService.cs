@@ -242,9 +242,15 @@ public sealed class NetworkStatsService
     /// <summary>True for loopback, RFC1918, link-local, CGNAT and IPv6 ULA/link-local.</summary>
     private static bool IsLocalOrPrivate(string ip)
     {
-        if (!IPAddress.TryParse(ip, out var a)) return true;
-        byte[] b = a.GetAddressBytes();
-        if (a.AddressFamily == AddressFamily.InterNetwork)
+        return !IPAddress.TryParse(ip, out var a) || IsLocalOrPrivate(a.GetAddressBytes());
+    }
+
+    /// <summary>The same for the 4 or 16 bytes of an address, without making anything:
+    /// the byte meter asks for every packet sent.</summary>
+    internal static bool IsLocalOrPrivate(ReadOnlySpan<byte> b)
+    {
+        if (b.Length == 16 && b[..10].IndexOfAnyExcept((byte)0) < 0 && b[10] == 0xff && b[11] == 0xff) b = b[12..];   // IPv4 in IPv6
+        if (b.Length == 4)
         {
             if (b[0] == 0 || b[0] == 127) return true;                      // this-host / loopback
             if (b[0] == 10) return true;                                    // 10.0.0.0/8
@@ -254,7 +260,7 @@ public sealed class NetworkStatsService
             if (b[0] == 100 && b[1] >= 64 && b[1] <= 127) return true;      // 100.64.0.0/10 CGNAT
             return false;
         }
-        if (IPAddress.IsLoopback(a)) return true;                           // ::1
+        if (b[..15].IndexOfAnyExcept((byte)0) < 0 && b[15] <= 1) return true;   // :: and ::1
         if (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) return true;             // fe80::/10 link-local
         if ((b[0] & 0xfe) == 0xfc) return true;                             // fc00::/7 unique-local
         return false;
