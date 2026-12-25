@@ -73,19 +73,20 @@ public static class UiZoom
     }
 
     /// <summary>Scales <paramref name="w"/> to the UI size when its window is created
-    /// (content is set by then, also for windows built in code).</summary>
-    public static void Apply(Window w)
+    /// (content is set by then, also for windows built in code). <paramref name="size"/> is its
+    /// size beside the main window's.</summary>
+    public static void Apply(Window w, double size = 1)
     {
-        w.SourceInitialized += (_, _) => ScaleNow(w);
+        w.SourceInitialized += (_, _) => ScaleNow(w, size);
     }
 
     /// <summary>The factor a window was scaled with; the main window's for any other.</summary>
     public static double FactorOf(Window w) => Scaled.TryGetValue(w, out var f) ? (double)f : Factor;
 
-    private static void ScaleNow(Window w)
+    private static void ScaleNow(Window w, double size)
     {
         if (Scaled.TryGetValue(w, out _)) return;
-        double f = Factor * UiScale.Dialog;
+        double f = Factor * size;
         Scaled.Add(w, f);
         if (w.Content is not FrameworkElement content) return;
         try
@@ -96,14 +97,18 @@ public static class UiZoom
             MeasureAgain(content);
             if (Math.Abs(f - 1.0) < 0.001) return;
             content.LayoutTransform = new ScaleTransform(f, f);
+            // The content's own margin lies outside its transform: only what is inside it scales.
+            double mw = content.Margin.Left + content.Margin.Right, mh = content.Margin.Top + content.Margin.Bottom;
+            double Wide(double v) => Math.Round((v - mw) * f + mw);
+            double High(double v) => Math.Round((v - mh) * f + mh);
             bool autoW = w.SizeToContent is SizeToContent.Width or SizeToContent.WidthAndHeight;
             bool autoH = w.SizeToContent is SizeToContent.Height or SizeToContent.WidthAndHeight;
-            if (!autoW && !double.IsNaN(w.Width)) w.Width = Math.Round(w.Width * f);
-            if (!autoH && !double.IsNaN(w.Height)) w.Height = Math.Round(w.Height * f);
-            if (w.MinWidth > 0) w.MinWidth = Math.Round(w.MinWidth * f);
-            if (w.MinHeight > 0) w.MinHeight = Math.Round(w.MinHeight * f);
-            if (!double.IsPositiveInfinity(w.MaxWidth)) w.MaxWidth = Math.Round(w.MaxWidth * f);
-            if (!double.IsPositiveInfinity(w.MaxHeight)) w.MaxHeight = Math.Min(Math.Round(w.MaxHeight * f), SystemParameters.WorkArea.Height * 0.95);
+            if (!autoW && !double.IsNaN(w.Width)) w.Width = Wide(w.Width);
+            if (!autoH && !double.IsNaN(w.Height)) w.Height = High(w.Height);
+            if (w.MinWidth > 0) w.MinWidth = Wide(w.MinWidth);
+            if (w.MinHeight > 0) w.MinHeight = High(w.MinHeight);
+            if (!double.IsPositiveInfinity(w.MaxWidth)) w.MaxWidth = Wide(w.MaxWidth);
+            if (!double.IsPositiveInfinity(w.MaxHeight)) w.MaxHeight = Math.Min(High(w.MaxHeight), SystemParameters.WorkArea.Height * 0.95);
         }
         catch (Exception ex) { DiagnosticLog.LogException("UiZoom.Apply", ex); }
     }

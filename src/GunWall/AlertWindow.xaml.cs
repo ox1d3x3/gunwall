@@ -65,7 +65,7 @@ public partial class AlertWindow : Window
             QueueText.Visibility = Visibility.Visible;
         }
 
-        UiZoom.Apply(this);   // popups follow the UI size (0.99.227)
+        UiZoom.Apply(this, UiScale.Popup);   // popups follow the UI size (0.99.227)
         _info = info = info with { ProcessName = GunWall.Services.ShownName.Safe(info.ProcessName) };
         _onBlock = onBlock;
         _onAllow = onAllow;
@@ -122,7 +122,8 @@ public partial class AlertWindow : Window
         SizeChanged += (_, _) => PositionBottomRight();
     }
 
-    /// <summary>Country flag beside the destination. Deliberately best-effort: the
+    /// <summary>Country flag beside the destination, and its country and network in the
+    /// details. Deliberately best-effort: the
     /// lookup is instant and empty for a LAN address or one not known yet, and a
     /// missing flag simply leaves the row reading as it did before. A prompt must
     /// never wait on GeoIP to appear.</summary>
@@ -130,7 +131,11 @@ public partial class AlertWindow : Window
     {
         try
         {
-            string code = _firewallGeo?.Lookup(_info.RemoteAddress).Country ?? "";
+            var place = _firewallGeo is { } geo ? geo.Lookup(_info.RemoteAddress) : new GeoIpService.GeoInfo("", 0, "");
+            string code = place.Country;
+            string where = code.Length > 0 ? GeoData.CountryName(code) : GeoIpService.DescribeUnplaced(_info.RemoteAddress);
+            LocationText.Text = where.Length > 0 ? where : "\u2014";
+            NetworkText.Text = place.Asn == 0 ? "\u2014" : $"{ShownName.Safe(place.Owner)} (AS{place.Asn})".TrimStart();
             if (code.Length == 0) return;
             FlagIcon.Source = (System.Windows.Media.ImageSource?)
                 new GunWall.Converters.CountryFlagConverter()
@@ -376,7 +381,10 @@ public partial class AlertWindow : Window
         if (!showing)
         {
             if (SystemParameters.ClientAreaAnimation)
+            {
                 CornerCard.Reveal(DetailsPanel);
+                CornerCard.Declassify(FileRows, FileMark);
+            }
             StopCountdown();
             SetHint(FailClosedHint);
         }
@@ -469,13 +477,12 @@ public partial class AlertWindow : Window
     // and the buttons, and that column's width is not a choice - it is whatever
     // the other two leave behind:
     //
-    //     368  row width (434 window - 16 margin - 1 border - 16 padding, twice)
-    //   -  30  chevron (PromptChevron Width)
-    //   - 192  Block 92 + gap 8 + Allow 92 (PromptSecondary MinWidth)
-    //   -  20  the hint's own 10px margins
-    //   = 126px, and JetBrainsMono is 0.600em per glyph flat, so at 11.5px
-    //     every character is 6.9px and the budget is 17 CHARACTERS - 18 until
-    //     0.99.149, when the action buttons gained icons and widened to 96.
+    //     291  row width (351 window - 16 margin - 1 border - 13 padding, twice)
+    //   -  26  chevron (PromptChevron Width)
+    //   - 150  Block 72 + gap 6 + Allow 72 (their MinWidth)
+    //   -  16  the hint's own 8px margins
+    //   =  99px, and JetBrainsMono is 0.600em per glyph flat, so at 11.5px
+    //     every character is 6.9px and the budget is 14 CHARACTERS.
     //
     // "Blocks automatically in 18s" was 27 and ran under the Block button. The
     // word "automatically" carried none of the meaning - the sentence says the
@@ -486,7 +493,7 @@ public partial class AlertWindow : Window
     // limit that nothing enforced: the tracking helper's "proportional fonts
     // only" sat at the top of its file for three releases and then the default
     // font became monospace.
-    private const int HintBudgetChars = 17;
+    private const int HintBudgetChars = 14;
 
     /// <summary>Shown when no timer is running: closing the prompt without
     /// answering blocks the app. Fail-closed is the guarantee, so it is stated

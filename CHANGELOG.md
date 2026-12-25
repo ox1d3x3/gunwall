@@ -15,6 +15,45 @@ All notable changes to GunWall are recorded here. Format follows
 
 ---
 
+## [0.99.256] — 2026-12-25
+
+### Added
+- A line along the bottom of every notification shows the time left before it closes. It
+  refills while the pointer is on the notification.
+- The connection popup's details name the address's **Location** and **Network**, from the
+  same data as the Connections page.
+- The details open like a declassified file: black bars over the values are wiped off one by
+  one. With Windows' animation effects off, the values are simply there.
+
+### Changed
+- The connection popup is 10% larger than in 0.99.255.
+- Message boxes are about 20% smaller. **Properties**, **Review apps** and the other dialogs
+  are drawn at the main window's size.
+
+### Fixed
+- The text on the red buttons in **Review apps** is white again, not black.
+
+## [0.99.255] — 2026-12-25
+
+### Changed
+- The connection popup is about 20% smaller, like the notifications. Long program names and
+  addresses wrap instead of being cut off.
+
+### Fixed
+- At a small **UI size** the popup's hint beside its buttons is no longer cut off.
+
+## [0.99.254] — 2026-12-25
+
+### Changed
+- Notifications are about 20% smaller. The connection popup keeps its size.
+- Every notification closes by itself after 5 seconds. It stays while the pointer is on it
+  and closes 5 seconds after the pointer leaves.
+
+### Fixed
+- A notification that opened under a pointer at rest, as after answering a popup, stayed on
+  screen until the pointer was moved away.
+- A long "While you were away" summary no longer loses its last lines.
+
 ## [0.99.253] — 2026-12-25
 
 ### Changed

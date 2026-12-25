@@ -148,11 +148,8 @@
     <Style x:Key="PromptSecondary" TargetType="Button">
         <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingPrompt}" />
         <Setter Property="Height" Value="36" />
-        <!-- Wide enough for the icon, its gap and the label, so this IS the
-             rendered width. hint-width derives the countdown's budget from it,
-             and asserts the content fits - a button that grew past MinWidth
-             would shrink the hint without the budget knowing. -->
         <Setter Property="MinWidth" Value="96" />
+        <Setter Property="Padding" Value="15,0" />
         <Setter Property="FontSize" Value="12.5" />
         <Setter Property="FontWeight" Value="Medium" />
         <Setter Property="FontFamily" Value="{DynamicResource UiFont}" />
@@ -161,7 +158,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bd" CornerRadius="8" Padding="15,0"
+                    <Border x:Name="Bd" CornerRadius="8" Padding="{TemplateBinding Padding}"
                             Background="{DynamicResource PromptSecondaryFill}"
                             BorderBrush="{DynamicResource PromptSecondaryBorder}" BorderThickness="1"
                             SnapsToDevicePixels="True">
@@ -269,8 +266,8 @@
 
     <Style x:Key="PromptChevron" TargetType="Button">
         <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingPrompt}" />
-        <Setter Property="Width" Value="30" />
-        <Setter Property="Height" Value="30" />
+        <Setter Property="Width" Value="26" />
+        <Setter Property="Height" Value="26" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <Setter.Value>
@@ -300,11 +297,12 @@
 
     <Style x:Key="PromptPrimary" TargetType="Button" BasedOn="{StaticResource PromptSecondary}">
         <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Padding" Value="17,0" />
         <Setter Property="Foreground" Value="{DynamicResource TextOnAccent}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bd" CornerRadius="8" Padding="17,0"
+                    <Border x:Name="Bd" CornerRadius="8" Padding="{TemplateBinding Padding}"
                             Background="{DynamicResource BlockText}"
                             BorderBrush="{DynamicResource PromptPrimaryBorder}" BorderThickness="1"
                             SnapsToDevicePixels="True">

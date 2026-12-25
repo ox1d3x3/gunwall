@@ -238,13 +238,14 @@ corner of the monitor in use. Its size follows Windows' display scale and GunWal
   restart** (for installers and other one-off programs). The Applications page marks
   these with a star; hover the status to see when it ends, or right-click and choose
   **Allow** to keep it for good
-- **Chevron (⌄)** — expands full detail: reverse DNS, exact time, full path
+- **Chevron (⌄)** — expands full detail: the address's location and network, port,
+  reverse DNS, exact time, full path
 
 When other programs are waiting, the prompt says how many. Clicks in the first half
 second are ignored, so a double-click cannot answer the next program's question.
 
-**Undo.** After you answer, a small notice in the corner offers **Undo** for a few
-seconds. It puts the program back exactly as it was - for a program you had never
+**Undo.** After you answer, a small notice in the corner offers **Undo** for 5
+seconds, or as long as the pointer is on it; a line along its bottom shows the time left. It puts the program back exactly as it was - for a program you had never
 decided on, that means it is asked about again the next time it connects.
 
 **A blocked program in a new folder stays blocked.** Some programs run from a new
@@ -292,7 +293,7 @@ activity.
 - **Sort** by any column: click its header; again to reverse; a third time for the
   usual order, blocked programs first. Every table in GunWall sorts this way
 - **Undo** — every Allow, Block and Remove from list offers Undo in the corner for
-  a few seconds; the tray menu offers it for the most recent one
+  5 seconds; the tray menu offers it for the most recent one
 - **Show all running apps** to include programs that have not yet used the network
 - **Allow ▾ → Programs...** to approve one or more programs before they ever ask -
   a game launcher and its games, for example, so no popup appears mid-game

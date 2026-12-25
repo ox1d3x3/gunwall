@@ -208,7 +208,9 @@ public sealed class ReviewAppsWindow : Window
 
     private Button MakeButton(string text, string style)
     {
-        var b = new Button { Content = text, Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(8, 0, 0, 0) };
+        // Style = null: the text takes the button's own colour, not the page's.
+        var b = new Button { Content = new TextBlock { Text = text, Style = null }, Margin = new Thickness(8, 0, 0, 0) };
+        System.Windows.Automation.AutomationProperties.SetName(b, text);
         if (TryFindResource(style) is Style s) b.Style = s;
         return b;
     }

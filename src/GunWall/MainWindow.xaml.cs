@@ -301,7 +301,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             _firewall.StrictMode
                 ? "The firewall stays active here. Right-click the tray icon to open or exit."
                 : "GunWall keeps running in the tray. Right-click to open or exit.",
-            "info", 4000, RestoreFromTray);
+            "info", RestoreFromTray);
     }
 
     private bool _trayHintShown;
@@ -522,7 +522,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             StartUpdateCheckLoop();
             _ = OfferFirstRunDownloadsAsync();
 
-            AboutText.Text = $"GunWall v0.99.253 - free, open-source, no telemetry. " +
+            AboutText.Text = $"GunWall v0.99.256 - free, open-source, no telemetry. " +
                              $"Your profile is saved at: {_firewall.ProfileFolder}";
 
             // Try event-driven detection (kernel net events). If it starts, it
@@ -3276,7 +3276,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             try { System.Media.SystemSounds.Asterisk.Play(); } catch { }
         if (_firewall.TrayNotifications && _tray != null)
         {
-            ToastWindow.Show("New applications", $"{batch.Count} applications are waiting for a decision.", "info", 5000);
+            ToastWindow.Show("New applications", $"{batch.Count} applications are waiting for a decision.");
         }
 
         var win = new ReviewAppsWindow(batch, _firewall.StrictMode,
@@ -3355,8 +3355,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 ToastWindow.Show("First network activity",
                     where.Length > 0
                         ? $"{info.ProcessName}  \u2192  {where}"
-                        : $"{info.ProcessName} is connecting for the first time.",
-                    "info", 5000);
+                        : $"{info.ProcessName} is connecting for the first time.");
             }
             catch { }
         }
@@ -3479,11 +3478,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var d = new RecentDecision(DateTime.Now, name, exePath, what, false, before);
         _recent.Add(d);
         if (!undoToast || before is not { Count: > 0 }) return;
-        ToastWindow.Show($"{name} {what}", "", "info", UndoToastMs,
+        ToastWindow.Show($"{name} {what}", "",
                          actionText: "Undo", onAction: () => UndoDecision(d));
     }
-
-    private const int UndoToastMs = 6000;
 
     /// <summary>Puts every program in <paramref name="d"/> back as it was before.</summary>
     private async void UndoDecision(RecentDecision d)
@@ -3499,7 +3496,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             });
             Services.DiagnosticLog.Log($"Undo: {d.Name} - {d.What} undone ({undo.Count} program(s)).");
             RebuildAppsListIfShown();
-            ToastWindow.Show("Undone", undo.Count > 1 ? $"{undo.Count} programs are back as they were." : $"{d.Name} is back as it was.", "info", 3000);
+            ToastWindow.Show("Undone", undo.Count > 1 ? $"{undo.Count} programs are back as they were." : $"{d.Name} is back as it was.");
         }
         catch (Exception ex) { _recent.Add(d); ShowError(ex); }
     }
@@ -4577,7 +4574,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             if (!OnScreen) { if (_engineReady) _away.Begin(DateTime.Now); return; }
             if (!IsLoaded || _away.End(DateTime.Now) is not { } sum) return;
             Notify("info", sum.Title, sum.Body, "general");
-            ToastWindow.Show(sum.Title, sum.Body, "info", 9000, onClick: () => OpenAt("Alerts"));
+            ToastWindow.Show(sum.Title, sum.Body, onClick: () => OpenAt("Alerts"));
             Services.DiagnosticLog.Log($"Away summary shown: {sum.Title} - {sum.Body.Replace('\n', ' ')}");
         }
         catch (Exception ex) { Services.DiagnosticLog.LogException("UpdateAway", ex); }
@@ -6409,7 +6406,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             else
                 ToastWindow.Show("Folder allowed", now > 0
                     ? $"{folder} - {now} program(s) already seen there are allowed now."
-                    : $"{folder} - its programs connect without asking.", "info", 5000);
+                    : $"{folder} - its programs connect without asking.");
         }
         catch (Exception ex) { ShowError(ex); }
     }
@@ -6429,7 +6426,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             await OffWindow(() => n = _firewall.RemoveAllowedFolder(folder));
             Services.DiagnosticLog.Log($"Folder no longer allowed (Applications page): {folder} ({Math.Max(n, 0)} rule(s) removed).");
             RebuildAppsList();
-            ToastWindow.Show("Folder no longer allowed", n > 0 ? $"{n} program(s) it allowed will ask again." : folder, "info", 4000);
+            ToastWindow.Show("Folder no longer allowed", n > 0 ? $"{n} program(s) it allowed will ask again." : folder);
         }
         catch (Exception ex) { ShowError(ex); }
     }
@@ -7410,7 +7407,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                                $"{result.Malicious}/{result.Total} engines flagged this file.", "security");
                         ToastWindow.Show("VirusTotal alert",
                             $"{name}: {result.Malicious}/{result.Total} engines flagged this file.",
-                            "warn", 6000, RestoreFromTray);
+                            "warn", RestoreFromTray);
                     }
                 }
                 else if (result.Message.Contains("Not found", StringComparison.OrdinalIgnoreCase))

@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -25,6 +26,8 @@ internal static class CornerCard
     /// there while its text changes, wherever the pointer goes.</summary>
     public static IntPtr MonitorUnderPointer() =>
         GetCursorPos(out var p) ? MonitorFromPoint(p, NearestMonitor) : MonitorFromPoint(default, PrimaryMonitor);
+
+    public static (int X, int Y) Pointer() => GetCursorPos(out var p) ? (p.X, p.Y) : default;
 
     /// <summary>The bottom right corner of <paramref name="monitor"/>, above the taskbar -
     /// and above <paramref name="below"/> when that card is in the way.</summary>
@@ -97,6 +100,36 @@ internal static class CornerCard
         section.RenderTransform = shift;
         section.BeginAnimation(UIElement.OpacityProperty, Curve(0, 1, 140, Settle));
         shift.BeginAnimation(TranslateTransform.YProperty, Curve(4, 0, 140, Settle));
+    }
+
+    /// <summary>The details open like a released file (0.99.256): every value under a black bar,
+    /// the bars wiped off one after another, and <paramref name="mark"/> changing its word once
+    /// they are gone. Everything is readable within 0.7 s, and the bars take no clicks.</summary>
+    public static void Declassify(Panel file, TextBlock mark)
+    {
+        file.UpdateLayout();   // a bar is as wide as the value under it
+        int at = 140;
+        foreach (var row in file.Children.OfType<Grid>())
+        {
+            var value = (FrameworkElement)row.Children[1];
+            var wipe = new ScaleTransform(1, 1);
+            var bar = new Border
+            {
+                Width = value.ActualWidth + 4, Height = value.ActualHeight, Margin = new Thickness(0, 0, -2, 0),
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+                RenderTransformOrigin = new Point(1, 0.5), RenderTransform = wipe, IsHitTestVisible = false,
+            };
+            bar.SetResourceReference(Border.BackgroundProperty, "Redaction");
+            row.Children.Add(bar);
+            var off = Curve(1, 0, 160, Settle);
+            off.BeginTime = TimeSpan.FromMilliseconds(at);
+            off.Completed += (_, _) => row.Children.Remove(bar);
+            wipe.BeginAnimation(ScaleTransform.ScaleXProperty, off);
+            at += 60;
+        }
+        var word = new StringAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(at + 100), FillBehavior = FillBehavior.Stop };
+        word.KeyFrames.Add(new DiscreteStringKeyFrame("CLASSIFIED", KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        mark.BeginAnimation(TextBlock.TextProperty, word);
     }
 
     private static DoubleAnimationUsingKeyFrames Curve(double? from, double to, int ms, KeySpline spline)

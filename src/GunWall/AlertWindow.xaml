@@ -3,7 +3,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Network alert - GunWall"
-    Width="434" SizeToContent="Height"
+    Width="351" SizeToContent="Height"
     WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True"
     ShowInTaskbar="False" Topmost="True"
     WindowStartupLocation="Manual"
@@ -38,7 +38,7 @@
 
     <Grid x:Name="RootGrid" Margin="16">
         <!-- The shadow is drawn by this empty layer, not by the card. An Effect is a pixel shader, and one on an element is recomputed whenever anything inside it changes - here, every hover over Block or Allow re-shaded the whole card. Nothing inside this layer ever changes, so its shadow renders once. -->
-        <Border CornerRadius="14" Background="{DynamicResource BgElevated}" IsHitTestVisible="False">
+        <Border CornerRadius="12" Background="{DynamicResource BgElevated}" IsHitTestVisible="False">
             <Border.Effect>
                 <DropShadowEffect BlurRadius="22" ShadowDepth="4" Direction="270"
                                   Opacity="0.38" Color="#000000" />
@@ -47,7 +47,7 @@
 
         <Border Background="{DynamicResource BgElevated}"
                 BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
-                CornerRadius="14">
+                CornerRadius="12">
 
             <StackPanel>
                 <!-- The state strip was retired in 0.99.71. It carried a role dot,
@@ -59,7 +59,7 @@
 
                      The countdown moved to the actions row, where the consequence it
                      describes is next to the buttons that avoid it. -->
-                <StackPanel Margin="16,15,16,15">
+                <StackPanel Margin="13,11,13,11">
                     <!-- Subject column, then content. The reference format this follows
                          puts an icon beside the question and gives each fact its own
                          leading glyph, and both earn their place here:
@@ -78,10 +78,10 @@
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
 
-                        <Border x:Name="SubjectTile" Grid.Column="0" Width="44" Height="44"
-                                CornerRadius="11" Margin="0,2,14,0" VerticalAlignment="Top"
+                        <Border x:Name="SubjectTile" Grid.Column="0" Width="35" Height="35"
+                                CornerRadius="9" Margin="0,1,11,0" VerticalAlignment="Top"
                                 Background="{DynamicResource WarnFill}">
-                            <Path x:Name="SubjectIcon" Width="21" Height="21" Stretch="Uniform"
+                            <Path x:Name="SubjectIcon" Width="17" Height="17" Stretch="Uniform"
                                   HorizontalAlignment="Center" VerticalAlignment="Center"
                                   Fill="{x:Null}" Stroke="{DynamicResource WarnText}"
                                   StrokeThickness="1.8" StrokeLineJoin="Round"
@@ -90,26 +90,26 @@
 
                         <StackPanel Grid.Column="1">
                             <TextBlock x:Name="SummaryText" Text="An app wants to connect out"
-                                       FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
+                                       FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextPrimary}" />
-                            <TextBlock x:Name="HeaderText" Text="First connection" FontSize="12.5"
-                                       Margin="0,3,0,0"
+                            <TextBlock x:Name="HeaderText" Text="First connection" FontSize="11.5"
+                                       Margin="0,2,0,0"
                                        Foreground="{DynamicResource TextSecondary}" />
 
                             <!-- Fact rows. Glyph, value, then a trailing chip where one
                                  adds something - the signature verdict here. -->
-                            <Grid Margin="0,13,0,0">
+                            <Grid Margin="0,8,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <Image x:Name="AppIcon" Grid.Column="0" Width="20" Height="20"
-                                       VerticalAlignment="Center" Margin="0,0,8,0" />
-                                <TextBlock x:Name="NameText" Grid.Column="1" Text="app.exe" FontSize="13"
-                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                <Image x:Name="AppIcon" Grid.Column="0" Width="16" Height="16"
+                                       VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock x:Name="NameText" Grid.Column="1" Text="app.exe" FontSize="12"
+                                           VerticalAlignment="Center" TextWrapping="Wrap" MaxHeight="48" TextTrimming="CharacterEllipsis"
                                            Foreground="{DynamicResource TextPrimary}" />
-                                <Border Grid.Column="2" CornerRadius="5" Padding="8,2.5" Margin="8,0,0,0"
+                                <Border Grid.Column="2" CornerRadius="4" Padding="6,2" Margin="6,0,0,0"
                                         VerticalAlignment="Center"
                                         Background="{DynamicResource InfoFill}">
                                     <TextBlock x:Name="SignatureText" Text="Checking..." FontSize="11.5"
@@ -118,22 +118,21 @@
                                 </Border>
                             </Grid>
 
-                            <Grid Margin="0,9,0,0">
+                            <Grid Margin="0,6,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <Image x:Name="FlagIcon" Grid.Column="0" Width="20" Height="14"
-                                       VerticalAlignment="Center" Margin="0,0,8,0" Stretch="Uniform"
+                                <Image x:Name="FlagIcon" Grid.Column="0" Width="16" Height="11"
+                                       VerticalAlignment="Center" Margin="0,0,6,0" Stretch="Uniform"
                                        SnapsToDevicePixels="True" />
-                                <TextBlock x:Name="AddressText" Grid.Column="1" Text="&#x2014;" FontSize="12.5"
-                                           VerticalAlignment="Center"
+                                <TextBlock x:Name="AddressText" Grid.Column="1" Text="&#x2014;" FontSize="11.5"
+                                           VerticalAlignment="Center" TextWrapping="Wrap"
                                            FontFamily="{DynamicResource MonoFont}"
-                                           TextTrimming="CharacterEllipsis"
                                            Foreground="{DynamicResource TextSecondary}" />
                             </Grid>
                             <!-- Shared runtime (0.99.234.2): what blocking this program also blocks. -->
-                            <TextBlock x:Name="SharedNote" Visibility="Collapsed" Margin="0,10,0,0"
+                            <TextBlock x:Name="SharedNote" Visibility="Collapsed" Margin="0,8,0,0"
                                        FontSize="11.5" TextWrapping="Wrap"
                                        Foreground="{DynamicResource WarnText}" />
                         </StackPanel>
@@ -141,12 +140,32 @@
 
                     <!-- Detail, collapsed. Everything a decision might need that the
                          two lines above do not carry. -->
-                    <Border x:Name="DetailsPanel" Visibility="Collapsed" Margin="0,12,0,0"
-                            CornerRadius="8" Padding="12,4"
+                    <Border x:Name="DetailsPanel" Visibility="Collapsed" Margin="0,10,0,0"
+                            CornerRadius="7" Padding="10,3"
                             Background="{DynamicResource BgCard}"
                             BorderBrush="{DynamicResource Divider}" BorderThickness="1">
-                        <StackPanel>
-                            <Grid Margin="0,7">
+                        <StackPanel x:Name="FileRows">
+                            <!-- Neutral on purpose: a green mark would read as "this program is safe". -->
+                            <TextBlock x:Name="FileMark" Text="DECLASSIFIED" FontSize="11.5" FontWeight="SemiBold"
+                                       FontFamily="{StaticResource MonoFont}" HorizontalAlignment="Center"
+                                       Margin="0,5,0,3" Foreground="{DynamicResource TextSecondary}" />
+                            <Grid Margin="0,5">
+                                <TextBlock Text="Location" FontSize="11.5" VerticalAlignment="Top"
+                                           Foreground="{DynamicResource TextTertiary}" />
+                                <TextBlock x:Name="LocationText" Text="&#x2014;" FontSize="11.5"
+                                           HorizontalAlignment="Right" TextWrapping="Wrap"
+                                           MaxWidth="190" TextAlignment="Right"
+                                           Foreground="{DynamicResource TextPrimary}" />
+                            </Grid>
+                            <Grid Margin="0,5">
+                                <TextBlock Text="Network" FontSize="11.5" VerticalAlignment="Top"
+                                           Foreground="{DynamicResource TextTertiary}" />
+                                <TextBlock x:Name="NetworkText" Text="&#x2014;" FontSize="11.5"
+                                           HorizontalAlignment="Right" TextWrapping="Wrap"
+                                           MaxWidth="190" TextAlignment="Right"
+                                           Foreground="{DynamicResource TextPrimary}" />
+                            </Grid>
+                            <Grid Margin="0,5">
                                 <TextBlock Text="Port" FontSize="11.5"
                                            Foreground="{DynamicResource TextTertiary}" />
                                 <TextBlock x:Name="PortText" Text="&#x2014;" FontSize="11.5"
@@ -154,16 +173,16 @@
                                            HorizontalAlignment="Right"
                                            Foreground="{DynamicResource TextPrimary}" />
                             </Grid>
-                            <Grid Margin="0,7">
+                            <Grid Margin="0,5">
                                 <TextBlock Text="Reverse DNS" FontSize="11.5"
                                            Foreground="{DynamicResource TextTertiary}" />
                                 <TextBlock x:Name="HostText" Text="Resolving..." FontSize="11.5"
                                            FontFamily="{StaticResource MonoFont}"
                                            HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"
-                                           MaxWidth="240"
+                                           MaxWidth="185"
                                            Foreground="{DynamicResource TextSecondary}" />
                             </Grid>
-                            <Grid Margin="0,7">
+                            <Grid Margin="0,5">
                                 <TextBlock Text="Time" FontSize="11.5"
                                            Foreground="{DynamicResource TextTertiary}" />
                                 <TextBlock x:Name="DateText" Text="&#x2014;" FontSize="11.5"
@@ -171,19 +190,19 @@
                                            HorizontalAlignment="Right"
                                            Foreground="{DynamicResource TextSecondary}" />
                             </Grid>
-                            <Grid Margin="0,7">
+                            <Grid Margin="0,5">
                                 <TextBlock Text="Path" FontSize="11.5" VerticalAlignment="Top"
                                            Foreground="{DynamicResource TextTertiary}" />
                                 <TextBlock x:Name="PathText" Text="&#x2014;" FontSize="11.5"
                                            FontFamily="{StaticResource MonoFont}"
                                            HorizontalAlignment="Right" TextWrapping="Wrap"
-                                           MaxWidth="290" TextAlignment="Right"
+                                           MaxWidth="230" TextAlignment="Right"
                                            Foreground="{DynamicResource TextSecondary}" />
                             </Grid>
                         </StackPanel>
                     </Border>
 
-                    <!-- Actions. The chevron is a real 30x30 button this time, sized
+                    <!-- Actions. The chevron is a real 26x26 button this time, sized
                          from its own padding rather than inheriting thirty pixels of
                          it from a shared style and clipping the glyph to a dot.
 
@@ -205,12 +224,12 @@
                          than sliding under a neighbour. The overlap is now
                          structurally impossible rather than arithmetically avoided.
 
-                         The 10px margins are the visible gap either side. They are
+                         The 8px margins are the visible gap either side. They are
                          deliberately explicit rather than borrowed from the
-                         chevron's internal whitespace or the Block button's 15px
+                         chevron's internal whitespace or the Block button's own
                          padding, because both of those belong to styles that can
                          change without anyone thinking about this row. -->
-                    <Grid Margin="0,14,0,0">
+                    <Grid Margin="0,11,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
@@ -220,15 +239,15 @@
                         <Button x:Name="DetailsButton" AutomationProperties.Name="Connection details" Grid.Column="0"
                                 Style="{StaticResource PromptChevron}" Click="Details_Click"
                                 ToolTip="Show everything known about this connection.">
-                            <Path x:Name="DetailsChevron" Width="13" Height="13" Stretch="Uniform"
-                                  Stroke="{DynamicResource TextSecondary}" StrokeThickness="2.2"
+                            <Path x:Name="DetailsChevron" Width="11" Height="11" Stretch="Uniform"
+                                  Stroke="{DynamicResource TextSecondary}" StrokeThickness="2"
                                   StrokeLineJoin="Round" StrokeStartLineCap="Round"
                                   StrokeEndLineCap="Round" Fill="{x:Null}"
                                   Data="{StaticResource IconChevronDown}" />
                         </Button>
 
                         <TextBlock x:Name="CountdownHint" Grid.Column="1" FontSize="11.5"
-                                   Margin="10,0,10,0"
+                                   Margin="8,0,8,0"
                                    VerticalAlignment="Center" HorizontalAlignment="Left"
                                    TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource TextSecondary}" />
@@ -240,12 +259,15 @@
                                  base style's TextPrimary, 13px and Medium apply:
                                  Allow's label went near-black on red in the light
                                  theme, and the width check measured the wrong size. -->
+                            <!-- MinWidth is wide enough for the icon, its gap and the label, so it IS
+                                 the rendered width. hint-width derives the hint's budget from it. -->
                             <Button x:Name="BlockButton" Click="Block_Click"
-                                    Style="{StaticResource PromptSecondary}" Margin="0,0,8,0"
+                                    Style="{StaticResource PromptSecondary}" Margin="0,0,6,0"
+                                    Height="28" MinWidth="72" Padding="9,0" FontSize="11.5"
                                     AutomationProperties.Name="Block">
                                 <StackPanel Orientation="Horizontal">
-                                    <Path Width="13" Height="13" Stretch="Uniform"
-                                          VerticalAlignment="Center" Margin="0,0,7,0"
+                                    <Path Width="11" Height="11" Stretch="Uniform"
+                                          VerticalAlignment="Center" Margin="0,0,5,0"
                                           Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                           StrokeThickness="2" StrokeLineJoin="Round"
                                           StrokeStartLineCap="Round" StrokeEndLineCap="Round"
@@ -255,10 +277,11 @@
                             </Button>
                             <Button x:Name="AllowButton" Click="Allow_Click"
                                     Style="{StaticResource PromptPrimary}"
+                                    Height="28" MinWidth="72" Padding="9,0" FontSize="11.5"
                                     AutomationProperties.Name="Allow">
                                 <StackPanel Orientation="Horizontal">
-                                    <Path Width="13" Height="13" Stretch="Uniform"
-                                          VerticalAlignment="Center" Margin="0,0,7,0"
+                                    <Path Width="11" Height="11" Stretch="Uniform"
+                                          VerticalAlignment="Center" Margin="0,0,5,0"
                                           Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                           StrokeThickness="2" StrokeLineJoin="Round"
                                           StrokeStartLineCap="Round" StrokeEndLineCap="Round"
@@ -271,8 +294,8 @@
 
                     <!-- Second row (0.99.235): how many more are waiting, and the
                          allows that end by themselves. Its own row so the
-                         17-character hint column above keeps its width. -->
-                    <Grid Margin="0,10,0,0">
+                         14-character hint column above keeps its width. -->
+                    <Grid Margin="0,8,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
@@ -282,9 +305,9 @@
                                    TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource TextTertiary}" />
                         <!-- "Allow for" (0.99.241): the allows that end by themselves.
-                             One link and a menu, not three links: the row is 368 px and
+                             One link and a menu, not three links: the row is 291 px and
                              shares it with the waiting count. -->
-                        <Button x:Name="AllowForButton" Grid.Column="1" Click="AllowForMenu_Click"
+                        <Button x:Name="AllowForButton" Grid.Column="1" Margin="0,-2" Click="AllowForMenu_Click"
                                 Cursor="Hand" Focusable="True"
                                 AutomationProperties.Name="Allow for a while"
                                 ToolTip="Allow it now, and ask again after an hour, when it closes, or after the next restart.">

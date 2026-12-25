@@ -172,9 +172,10 @@ public static class UiScale
     public const double BaseFactor = 0.8;
     public const int DefaultPercent = 100;
 
-    /// <summary>The connection popup, the notices and the dialogs: a little larger than the
-    /// main window, or their small text is hard to read on a 4K screen (0.99.251).</summary>
-    public const double Dialog = 0.9 / BaseFactor;
+    /// <summary>The connection popup and the notices, beside the main window's own size: a
+    /// little larger, or their small text is hard to read on a 4K screen (0.99.251). Every
+    /// other window is drawn at the main window's size (0.99.256).</summary>
+    public const double Popup = 0.99 / BaseFactor, Notice = 0.9 / BaseFactor;
 
     /// <summary>The transform factor for a UI size in percent.</summary>
     public static double Factor(int percent) => percent / 100.0 * BaseFactor;

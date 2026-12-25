@@ -28,6 +28,7 @@
     <SolidColorBrush x:Key="BorderBrush" Color="#26292F" />    <!-- 'line2': control borders, header rule -->
     <SolidColorBrush x:Key="SurfaceHover" Color="#0DFFFFFF" />   <!-- 'hover': 5% white -->
     <SolidColorBrush x:Key="RowHover" Color="#08FFFFFF" />       <!-- 'row-hover': 3% white, half 'hover' -->
+    <SolidColorBrush x:Key="Redaction" Color="#4A4F57" />       <!-- the bars over the popup's details as they open -->
     <SolidColorBrush x:Key="TextPrimary" Color="#F5F6F7" />     <!-- 't1' -->
     <SolidColorBrush x:Key="TextSecondary" Color="#9AA1AB" />   <!-- 't2' -->
     <SolidColorBrush x:Key="TextTertiary" Color="#7C838E" />    <!-- 't3': metadata only; never load-bearing -->

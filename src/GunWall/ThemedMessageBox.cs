@@ -136,7 +136,9 @@ public sealed class ThemedMessageBox : Window
             var b = new Button
             {
                 Content = label,
-                MinWidth = 96,
+                MinWidth = 80,
+                Height = 30,
+                Padding = new Thickness(14, 0, 14, 0),
                 Margin = new Thickness(i == 0 ? 0 : 8, 0, 0, 0),
                 IsDefault = i == defaultIndex,
                 IsCancel = result == _escapeResult,
@@ -149,7 +151,7 @@ public sealed class ThemedMessageBox : Window
         }
 
         // ---- Body: icon, title, message ---------------------------------------
-        var body = new Grid { Margin = new Thickness(24, 22, 24, 22) };
+        var body = new Grid { Margin = new Thickness(20, 18, 20, 18) };
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
@@ -160,22 +162,22 @@ public sealed class ThemedMessageBox : Window
             body.Children.Add(badge);
         }
 
-        var texts = new StackPanel { MaxWidth = 440, MinWidth = 300 };
+        var texts = new StackPanel { MaxWidth = 400, MinWidth = 250 };
         Grid.SetColumn(texts, 1);
         texts.Children.Add(new TextBlock
         {
             Text = caption,
-            FontSize = 15,
+            FontSize = 14,
             FontWeight = FontWeights.SemiBold,
             TextWrapping = TextWrapping.Wrap,
             Foreground = Res("TextPrimary", Brushes.Black),
-            Margin = new Thickness(0, badge != null ? 5 : 0, 0, 10),
+            Margin = new Thickness(0, badge != null ? 5 : 0, 0, 7),
         });
         texts.Children.Add(new TextBlock
         {
             Text = text,
             FontSize = 13,
-            LineHeight = 19,
+            LineHeight = 18,
             TextWrapping = TextWrapping.Wrap,
             Foreground = Res("TextSecondary", Brushes.DimGray),
         });
@@ -187,8 +189,8 @@ public sealed class ThemedMessageBox : Window
             Background = Res("BgCard", Brushes.WhiteSmoke),
             BorderBrush = Res("Divider", Brushes.LightGray),
             BorderThickness = new Thickness(0, 1, 0, 0),
-            CornerRadius = new CornerRadius(0, 0, 13, 13),
-            Padding = new Thickness(24, 14, 24, 14),
+            CornerRadius = new CornerRadius(0, 0, 11, 11),
+            Padding = new Thickness(20, 12, 20, 12),
             Child = buttons,
         };
 
@@ -202,7 +204,7 @@ public sealed class ThemedMessageBox : Window
             Background = Res("BgElevated", Brushes.White),
             BorderBrush = Res("BorderBrush", Brushes.Gray),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(14),
+            CornerRadius = new CornerRadius(12),
             Child = stack,
         };
         // The shadow on its own empty layer, as in the prompt: hovering a button does not
@@ -250,17 +252,17 @@ public sealed class ThemedMessageBox : Window
         if (look is not { } l) return null;
         return new Border
         {
-            Width = 36,
-            Height = 36,
-            CornerRadius = new CornerRadius(18),
+            Width = 30,
+            Height = 30,
+            CornerRadius = new CornerRadius(15),
             Background = Res(l.bg, Brushes.Transparent),
-            Margin = new Thickness(0, 0, 16, 0),
+            Margin = new Thickness(0, 0, 12, 0),
             VerticalAlignment = VerticalAlignment.Top,
             Child = new TextBlock
             {
                 Text = l.glyph,
                 FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-                FontSize = 18,
+                FontSize = 15,
                 Foreground = Res(l.fg, Brushes.Black),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
