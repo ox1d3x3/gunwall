@@ -138,7 +138,7 @@ the icon cache (`Services/IconService.cs`) are in `src/GunWall`; the rest are in
 | `Services/DnsResolver.cs`, `DnsMessage.cs` | Resolver, DoH transport, blocklists, CNAME-chain inspection, wire-format parsing. |
 | `Services/EtwByteMeterService.cs` | Real-time ETW session against the kernel network provider. One per process that runs the engine, owned by `FirewallManager`, with a separate count for each of its two readers: the window and the upload alerts. |
 | `Services/GeoIpService.cs`, `GeoData.cs` | Country and ASN attribution, local database or self-hosted API. |
-| `Services/NetworkMonitor.cs`, `ConnectionService.cs` | Live connection tables and throughput. |
+| `Services/NetworkMonitor.cs`, `ConnectionService.cs` | Live connection tables and throughput. `IpAdapters` is the only place that asks Windows for its network adapters: on .NET 10 the list also holds the filter layers of each card, with the same byte counters. |
 | `Services/ServiceAttributionService.cs` | Maps process identifiers to the Windows services they host. |
 | `Services/ServiceSidService.cs` | Derives a service's own security identifier, so one service can be filtered inside a shared host. |
 | `Services/DnsObservations.cs` | Shared name-to-address memory behind domain rules and direct-connection detection. |
@@ -184,6 +184,10 @@ terminating match ends evaluation. The ordering, from the top:
 | `0x0C` | Block rules - per-app and custom |
 | `0x0B` | Allow rules - per-app, custom, and GunWall's own self-permit |
 | `0x08` | Zero-Trust block-all baseline |
+
+While protection is off, `WfpEngine` installs nothing but lockdown: every method that adds a rule's
+filters first asks `ProtectionOn` (0.99.264). The rules are recorded, and turning protection on
+installs them from the store.
 
 Lockdown deliberately sits *below* infrastructure permits so that "block
 everything" cannot hard-lock the local stack.

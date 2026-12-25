@@ -162,7 +162,7 @@ empty file called `portable.txt` beside `GunWall.exe`.
 ## 3. Your first ten minutes
 
 1. **Start GunWall.** It opens on the **Overview** page with protection off. Nothing is
-   being blocked yet.
+   being blocked yet. What you block now is saved and takes effect when protection is on.
 
 2. **Watch for a minute or two.** Open **Connections** and **Applications** and
    look at what your machine already talks to. This is worth doing before you turn
@@ -386,7 +386,7 @@ Leave a field blank to match everything. A block always beats an allow (see
 
 ### System rules
 
-A curated library of common firewall policies, each applying immediately:
+A curated library of common firewall policies. With protection on, each applies immediately:
 
 - **Stealth mode** — makes the machine quieter to port scans
 - **Block all inbound connections** — outbound still works
@@ -530,7 +530,8 @@ blocks** removes the addresses blocked so far; the rules stay.
 
 Points Windows at a filtering DNS service for a second blocking layer with no lists
 to maintain — **AdGuard** blocks ads and trackers, **Quad9** blocks malware and
-phishing. **Apply DNS** sets it on all active adapters; every change is logged.
+phishing. **Apply DNS** sets it on all active adapters except a VPN's, which keeps its own DNS;
+every change is logged.
 
 ---
 
@@ -730,8 +731,8 @@ options are staged: press **Apply** to save them.
 
 ### Firewall mode
 
-**Alert mode (recommended)** allows new applications and notifies you. **Strict
-mode** blocks everything except the applications you allow - the same state as the
+**Alert mode (recommended)** is protection off: nothing is blocked, and GunWall notifies you
+of new applications. **Strict mode** blocks everything except the applications you allow - the same state as the
 protection switch in the bottom-left panel. Core Windows networking and loopback
 stay allowed either way. **Alert on new apps** (Connection alerts) controls the
 notifications.
@@ -881,6 +882,11 @@ again.
 approval and block — they are rules. What is reset is the list of applications
 GunWall noticed but you never decided on; they ask again the next time they connect.
 
+**While protection is off** none of your blocks and rules are in force. You can still make
+them: they are saved, and take effect when you turn protection on. Two things do not depend
+on this switch: **lockdown**, and names blocked through Windows' hosts file or GunWall's DNS
+resolver (**Security** and **DNS resolver**), which stay blocked until you turn those lists off.
+
 **Engage lockdown** (bottom-left) cuts all traffic immediately. Use it if you
 suspect something is wrong. Press it again to release. The same action is in the
 tray icon's right-click menu: it reads **Engage lockdown**, or **Release lockdown**
@@ -957,7 +963,8 @@ specifically without turning off the whole category.
 
 Turn protection off with the switch, and try again. If it works, GunWall was the
 cause and the packet log will show where. If it still fails, GunWall is not
-involved — there are no filters left to block anything.
+involved — there are no filters left to block anything. The exceptions are lockdown and blocked
+names: check the blocklists on **Security** and **DNS resolver** as in step 4.
 
 ---
 
@@ -967,8 +974,9 @@ Three routes, in increasing order of thoroughness. All three are verifiable.
 
 ### Turn protection off
 
-The switch in the bottom-left. Removes every filter GunWall installed. **Your rules
-are kept** — switching back on restores them.
+The switch in the bottom-left. Removes every filter GunWall installed, except lockdown's:
+if the panel says *Locked down*, press **Release lockdown** as well. **Your rules are kept** —
+switching back on restores them.
 
 ### Remove all GunWall filtering
 

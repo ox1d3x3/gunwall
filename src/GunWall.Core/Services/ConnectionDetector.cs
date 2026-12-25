@@ -254,7 +254,7 @@ public sealed class ConnectionDetector
         _fw.LogPacketToFile(now, blocked, appName, protocol, direction,
             remote.Length == 0 ? "" : $"{remote}:{remotePort}", appPath);
 
-        // Country / continent / ASN rules: reactive, independent of the mode.
+        // Country / continent / ASN rules: reactive, nothing while protection is off.
         string? entReason = _fw.ApplyEntityBlocks(appPath, remote);
         if (entReason != null)
             r.Activity.Add(new NetActivityEvent { ProcessName = appName, Detail = $"blocked {remote} ({entReason})" });

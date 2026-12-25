@@ -40,7 +40,7 @@ public static class EngineStartup
         // else. Refreshing them at the same time installed the self-permit twice -
         // the constant "4 superseded" in every restart log - and raced the repair
         // over BlockedServices. Now only when nothing needed restoring.
-        if (restored == 0)
+        if (restored == 0 && fw.StrictMode)
         {
             fw.EnsureSelfConnectivity(); // GunWall must not block its own update/list/VT traffic
             fw.ReapplyServiceBlocks();   // service rules survive an engine rebuild

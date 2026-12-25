@@ -525,7 +525,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             StartUpdateCheckLoop();
             _ = OfferFirstRunDownloadsAsync();
 
-            AboutText.Text = $"GunWall v0.99.263 - free, open-source, no telemetry. " +
+            AboutText.Text = $"GunWall v0.99.265 - free, open-source, no telemetry. " +
                              $"Your profile is saved at: {_firewall.ProfileFolder}";
 
             // Try event-driven detection (kernel net events). If it starts, it
@@ -2573,6 +2573,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             // Sent whole (0.99.208): editing the object GetOrCreateAccessPolicy
             // returns only works when the engine is in this process.
             _firewall.SetAccessPolicy(app.ExecutablePath, work);
+            SayNotYet();
             if (!Remote) Upkeep.ResetAccessMemory(); // let enforcement re-evaluate against the new rules
             RebuildAppsList();
             win.Close();
@@ -3429,7 +3430,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             // From the profile: the service's copy knows, not the one that was sent to it.
             // One with hours is not in force while it waits, or while protection is off.
             if (_firewall.CustomRules.FirstOrDefault(r => r.Id == rule.Id) is { Applied: false } saved
-                && (saved.Hours == null || saved.HoursOn && _firewall.StrictMode))
+                && _firewall.StrictMode && (saved.Hours == null || saved.HoursOn))
                 ThemedMessageBox.Show(
                     "The rule was saved but the firewall filter could not be applied on this " +
                     "system (the condition may be unsupported). It shows as 'Not applied'.",
@@ -3439,6 +3440,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             RulePort.Clear();
             RuleLocalPort.Clear();
             SetRuleWhen(null);
+            SayNotYet();
         }
         catch (Exception ex) { ShowError(ex); }
     }
@@ -3495,7 +3497,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             int n = _firewall.AddToBlocklist(lines);
             BlocklistInput.Clear();
             RefreshRulesList();
-            ThemedMessageBox.Show($"Added {n} address(es) to the blocklist.", "GunWall",
+            ThemedMessageBox.Show($"Added {n} address(es) to the blocklist." + NotYet, "GunWall",
                 MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex) { ShowError(ex); }
@@ -3766,6 +3768,15 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         catch (Exception ex) { Services.DiagnosticLog.LogException("CaptureForUndo", ex); return null; }
     }
 
+    /// <summary>Added to what a block says while protection is off (0.99.264); "" while it is on.</summary>
+    private string NotYet => _firewall.StrictMode ? "" : "\n\nProtection is off, so nothing is blocked yet. This takes effect when you turn it on.";
+
+    /// <summary>The same for a switch that says nothing itself.</summary>
+    private void SayNotYet()
+    {
+        if (!_firewall.StrictMode) ToastWindow.Show("Saved", "Protection is off. This takes effect when you turn it on.");
+    }
+
     /// <summary>Records a decision for the tray's Recent list and, unless asked not
     /// to, offers to undo it for a few seconds.</summary>
     private void Decided(string name, string exePath, string what, IReadOnlyList<DecisionSnapshot>? before, bool undoToast = true)
@@ -3773,7 +3784,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var d = new RecentDecision(DateTime.Now, name, exePath, what, false, before);
         _recent.Add(d);
         if (!undoToast || before is not { Count: > 0 }) return;
-        ToastWindow.Show($"{name} {what}", "",
+        ToastWindow.Show($"{name} {what}", what == "blocked" && !_firewall.StrictMode ? "Takes effect when protection is on." : "",
                          actionText: "Undo", onAction: () => UndoDecision(d));
     }
 
@@ -4731,7 +4742,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         try
         {
             await OffWindow(() => _firewall.BlockApp(path, c.ProcessName));
-            ThemedMessageBox.Show($"Blocked {c.ProcessName}.", "GunWall",
+            ThemedMessageBox.Show($"Blocked {c.ProcessName}." + NotYet, "GunWall",
                 MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex) { ShowError(ex); }
@@ -4758,7 +4769,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             });
             _firewall.EventLog($"Blocked {c.ProcessName} and closed {closed} connection(s)");
             RebuildConnList();
-            ThemedMessageBox.Show($"Blocked {c.ProcessName} and closed {closed} active connection(s).",
+            ThemedMessageBox.Show($"Blocked {c.ProcessName} and closed {closed} active connection(s)." + NotYet,
                 "GunWall", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex) { ShowError(ex); }
@@ -7940,7 +7951,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                         $"Couldn't apply \u201c{cat.Name}\u201d \u2014 it's too large to block without the hosts file, which Windows Defender is blocking here. Use the Filtering DNS option below for ads/trackers.";
                 else if (on && _firewall.IsBlocklistViaWfp(key))
                     BlocklistCatStatus.Text =
-                        $"\u201c{cat.Name}\u201d is on \u2014 enforced via firewall rules (Windows Defender blocked the hosts-file method, so GunWall blocked the addresses directly).";
+                        $"\u201c{cat.Name}\u201d is on \u2014 enforced via firewall rules (Windows Defender blocked the hosts-file method, so GunWall blocked the addresses directly)." + NotYet.Replace("\n\n", " ");
                 else
                     BlocklistCatStatus.Text = $"\u201c{cat.Name}\u201d is {(on ? "on" : "off")}.";
             }
@@ -7991,7 +8002,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (WfpCoverageText != null)
         {
             int n = _firewall.ActiveFilterCount;
-            WfpCoverageText.Text = $"Kernel coverage: {n} active WFP filter{(n == 1 ? "" : "s")} installed by GunWall " +
+            WfpCoverageText.Text = !_firewall.StrictMode ? "Protection is off: the rules switched on here take effect when you turn it on."
+                                 : $"Kernel coverage: {n} active WFP filter{(n == 1 ? "" : "s")} installed by GunWall " +
                                    "across the connect, accept, transport and ICMP-error layers (plus listen, if you apply that rule below).";
         }
         SystemBlockList.Children.Clear();
@@ -8070,7 +8082,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             foreach (var key in new[] { "block_rdp_in", "block_smb", "block_netbios", "block_telnet" })
                 if (!_firewall.IsSystemRuleOn(key)) _firewall.SetSystemRule(key, true);
             BuildSystemRulesUi();
-            ThemedMessageBox.Show("Secure baseline applied.", "GunWall",
+            ThemedMessageBox.Show("Secure baseline applied." + NotYet, "GunWall",
                 MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex) { ShowError(ex); }
@@ -8114,7 +8126,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             await OffWindow(() => _firewall.BlockAppDirection(app.ExecutablePath, app.Name, outbound));
             RebuildAppsList();
             ThemedMessageBox.Show($"{app.Name} is now blocked for {(outbound ? "outbound" : "inbound")} " +
-                "connections only.", "GunWall", MessageBoxButton.OK, MessageBoxImage.Information);
+                "connections only." + NotYet, "GunWall", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex) { ShowError(ex); }
     }
@@ -8170,6 +8182,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             {
                 await OffWindow(() => _firewall.SetScopeBlock(app.ExecutablePath, scope, on));
             }
+            if (on) SayNotYet();
             RebuildAppsList();
         }
         catch (Exception ex)
@@ -8192,7 +8205,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 app.ExecutablePath, app.Name, TimeSpan.FromMinutes(minutes)));
             RebuildAppsList();
             ThemedMessageBox.Show($"{app.Name} is blocked until {until:t}. It will be unblocked " +
-                "automatically (or stays blocked if you close GunWall before then).",
+                "automatically (or stays blocked if you close GunWall before then)." + NotYet,
                 "GunWall", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex) { ShowError(ex); }
@@ -8254,7 +8267,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             Notify(nowBlocked ? "warn" : "info",
                    nowBlocked ? $"Service blocked: {name}" : $"Service unblocked: {name}",
                    nowBlocked
-                     ? $"{ServiceSidService.AccountNameFor(name)} can no longer reach the network. "
+                     ? NotYet.Length > 0 ? NotYet.Trim() : $"{ServiceSidService.AccountNameFor(name)} can no longer reach the network. "
                        + "Other services in the same process are unaffected."
                      : $"{name} may reach the network again.",
                    "rules");
@@ -8290,7 +8303,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 return;
             }
             await OffWindow(() => _firewall.BlockApp(exe, System.IO.Path.GetFileName(exe)));
-            ThemedMessageBox.Show($"Blocked the host program for '{svcName}':\n{exe}",
+            ThemedMessageBox.Show($"Blocked the host program for '{svcName}':\n{exe}" + NotYet,
                 "GunWall", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex) { ShowError(ex); }
@@ -8312,7 +8325,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         {
             await OffWindow(() => _firewall.BlockApp(exe, System.IO.Path.GetFileName(exe)));
             ThemedMessageBox.Show($"Blocked host program:\n{exe}\n\n(Note: shared host programs like " +
-                "svchost.exe carry many services — blocking affects all of them.)",
+                "svchost.exe carry many services — blocking affects all of them.)" + NotYet,
                 "GunWall", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex) { ShowError(ex); }
@@ -9638,6 +9651,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         });
         if (EntityValueBox != null) EntityValueBox.Text = "";
         RefreshEntityRules();
+        SayNotYet();
     }
 
     private void EntityRemove_Click(object sender, RoutedEventArgs e)
@@ -10410,6 +10424,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         _filtersCounted = null;   // of the state before
         RefreshSecurityCheck();
         LoadNetworks();
+        if (PanelRules.Visibility == Visibility.Visible && _engineReady) { RefreshRulesList(); BuildSystemRulesUi(); }   // what is in force
     }
 
     private void SyncFirewallToggle()

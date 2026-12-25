@@ -15,6 +15,45 @@ All notable changes to GunWall are recorded here. Format follows
 
 ---
 
+## [0.99.265] — 2026-12-26
+
+### Changed
+- The window needs less processor time, most of all while it is hidden: the network adapters
+  are listed when an address changes, not every second.
+
+### Fixed
+- Download and upload speed, the Overview graph and the estimated data usage were several times
+  too high since 0.99.250. The same traffic was counted once for every filter layer Windows
+  puts on a network card, and once more for a VPN.
+- A network cable plugged in again, or Wi-Fi coming back, could show a huge peak and add all
+  data since Windows started to the session total.
+- **Apply DNS** no longer changes the DNS of a WireGuard or Tailscale adapter, which could take
+  away the VPN's own DNS. It also no longer tries the filter layers of each card.
+
+---
+
+## [0.99.264] — 2026-12-25
+
+### Changed
+- With protection off nothing is blocked any more, as the documentation says. A blocked
+  program, custom rule, system rule, blocked service, scope, address, country or access rule
+  made while protection is off is saved, says so, and takes effect when protection is turned
+  on. Until now it was in force at once. Lockdown works as before, with or without protection.
+
+### Fixed
+- With protection off, rules for direct connections, blocked domains, access and countries no
+  longer close connections or add blocks.
+- Turning protection off, or pausing it, removed lockdown's filters while GunWall went on
+  showing *Locked down*. Lockdown now stays until it is released, also after a restart.
+- Lockdown engaged with protection off also blocked connections inside the PC (loopback).
+- Blocked Windows services were not blocked again when protection was turned off and on, only
+  after the next restart.
+- Importing a profile that has protection off left the previous profile's filters in place.
+- System rules and scope blocks read as off while protection was off, although they were kept.
+- The Packet log no longer names a block rule as the reason while protection is off.
+
+---
+
 ## [0.99.263] — 2026-12-25
 
 ### Added

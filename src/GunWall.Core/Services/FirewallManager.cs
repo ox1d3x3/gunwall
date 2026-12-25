@@ -18,6 +18,8 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
 {
     private readonly WfpEngine _engine = new();
 
+    public FirewallManager() => _engine.ProtectionOn = () => _data.StrictMode;
+
     /// <summary>WFP engine handle, for the kernel net-event monitor.</summary>
     public IntPtr EngineHandle => _engine.EngineHandle;
     private readonly RuleStore _store = new();
@@ -329,6 +331,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
                                  string protocol, bool outbound, out bool blocked)
     {
         if (_data.LockdownEngaged) { blocked = true; return "Lockdown \u2014 all traffic blocked"; }
+        if (!_data.StrictMode) { blocked = false; return "Monitor mode \u2014 allowed by default"; }
 
         if (IsBlocked(exePath))
         {
@@ -361,10 +364,8 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         if (IsSilent(exePath)) { blocked = false; return "Muted \u2014 allowed, no popups"; }
         if (IsAllowed(exePath)) { blocked = false; return "App rule \u2014 Allow" + AllowNote(exePath); }
 
-        if (_data.StrictMode) { blocked = true; return "Zero-Trust \u2014 no allow rule yet"; }
-
-        blocked = false;
-        return "Monitor mode \u2014 allowed by default";
+        blocked = true;
+        return "Zero-Trust \u2014 no allow rule yet";
     }
 
     /// <summary>" (until 14:30)", " (folder: C:\Games)"... for the Packet Log (0.99.241).</summary>
@@ -465,7 +466,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         {
             if (_data.BlockedServices.ContainsKey(serviceName)) return true;
             var ids = _engine.AddServiceBlock(serviceName);
-            if (ids.Count == 0)
+            if (ids.Count == 0 && _data.StrictMode)
             {
                 EventLog($"Could not block service {serviceName} - no filter was accepted.");
                 return false;
@@ -833,7 +834,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
     {
         if (!_engine.IsInitialized) return null;
         if (string.IsNullOrEmpty(appPath) || string.IsNullOrEmpty(remoteIp)) return null;
-        if (_data.EntityRules.Count == 0) return null;
+        if (_data.EntityRules.Count == 0 || !_data.StrictMode) return null;
 
         // Never reactively block our own process - GunWall must keep reaching its API
         // server, update check, list mirrors, and VirusTotal regardless of any rule.
@@ -2240,7 +2241,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
                 _data.SelfFilterIds = _engine.PermitApplication(self);
                 SaveStore();
             }
-            EventLog("Self-permit re-asserted for GunWall's own executable.");
+            if (_data.SelfFilterIds.Count > 0) EventLog("Self-permit re-asserted for GunWall's own executable.");
         }
         catch { /* never let self-permit setup crash startup */ }
     }
@@ -2505,10 +2506,13 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
     public int RestoreFilteringIfLost()
     {
         using var _perf = PerfMonitor.Measure("RestoreFilteringIfLost");
-        if (!EngineStarted || !_data.StrictMode) return 0;
+        if (!EngineStarted) return 0;
+        // Installed while protection was off, by a version before 0.99.264.
+        lock (_dataLock) if (!_data.StrictMode && ReconcileReady && RemoveRuleFilters()) SaveStore();
 
+        // Lockdown is in force without protection too, and has to come back like the rest.
         var report = _engine.CheckFilters(AllKnownFilterIds());
-        if (report.Intact) return 0;
+        if (report.Intact && !(_data.LockdownEngaged && _data.LockdownFilterIds.Count == 0)) return 0;
 
         DiagnosticLog.Log($"Startup: {report.Missing} of {report.Expected} filter(s) are "
                         + "absent from the kernel - filters do not survive a restart. "
@@ -2597,11 +2601,6 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
                     }
                 }
 
-                foreach (var name in _data.BlockedServices.Keys.ToList())
-                {
-                    var ids = _engine.AddServiceBlock(name);
-                    if (ids.Count > 0) { _data.BlockedServices[name] = ids; made += ids.Count; }
-                }
                 if (_data.LockdownEngaged)
                 {
                     _data.LockdownFilterIds = _engine.EngageLockdown();
@@ -2634,7 +2633,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
             }
         }
         catch (Exception ex) { DiagnosticLog.LogException("RepairFiltering", ex); }
-        if (wfpToRestore.Count > 0) RestoreBlocklistWfpInBackground(wfpToRestore);
+        if (wfpToRestore.Count > 0 && _data.StrictMode) RestoreBlocklistWfpInBackground(wfpToRestore);
         return made;
     }
 
@@ -2701,9 +2700,13 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         if (enabled)
         {
             // 1) Base block + loopback keep-alive (atomic transaction).
-            _data.StrictFilterIds = _engine.EngageStrictMode();
-            _data.StrictMode = true;
-            KeepHours(programsOnly: true);   // before anything is allowed
+            // Together: the start-up pass removes rule filters while protection is off.
+            lock (_dataLock)
+            {
+                _data.StrictFilterIds = _engine.EngageStrictMode();
+                _data.StrictMode = true;
+                KeepHours(programsOnly: true);   // before anything is allowed
+            }
 
             // Forget the "seen" list: applications GunWall has noticed but the user
             // never decided on prompt again when they next connect. Approvals and
@@ -2788,39 +2791,16 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
             // at all. Turning the firewall off removed the permits and left the
             // denials, on a kernel that keeps enforcing them after the app closes.
             //
-            // Swept the same way the reset sweeps, for the same reason: there are
-            // ten collections of filter ids and a hand-written list is a thing to
-            // forget. The rules themselves are kept - the user asked to stop
-            // enforcing, not to lose their decisions - but every filter behind them
-            // goes, and re-engaging reinstalls from the surviving rules.
-            // Under the lock: the startup reconcile walks the same store on a
-            // background thread, and this was the one walk left outside it.
+            // The rules themselves are kept - the user asked to stop enforcing, not to
+            // lose their decisions - but every filter behind them goes, and re-engaging
+            // reinstalls from the surviving rules. Under the lock: the startup reconcile
+            // walks the same store on a background thread.
+            //
+            // Except lockdown's (0.99.264): it is a switch of its own. They went too, and
+            // the window went on saying that all traffic was blocked.
             lock (_dataLock)
             {
-                var ids = new HashSet<ulong>();
-                CollectFilterIds(_data, ids, new HashSet<object>(ReferenceEqualityComparer.Instance));
-                if (ids.Count > 0)
-                {
-                    DiagnosticLog.Log($"Protection OFF: removing {ids.Count} filter(s) - "
-                                    + "baseline, app rules, system rules, blocklists and scopes.");
-
-                    // One at a time. RemoveFilters throws on the first real failure,
-                    // so every id after it was skipped - and ClearAllFilterIds below
-                    // then forgot them all anyway, leaving them installed with
-                    // nothing naming them. One failed delete could orphan the
-                    // block-all.
-                    int failed = 0;
-                    foreach (ulong id in ids)
-                    {
-                        uint r = _engine.TryDeleteFilter(id);
-                        if (r != 0 && r != 0x80320003) failed++;
-                    }
-                    if (failed > 0)
-                        DiagnosticLog.Log($"Protection OFF: {failed} filter(s) would not delete; "
-                                        + "the sweep that follows will try them again.");
-                }
-
-                ClearAllFilterIds(_data);
+                RemoveRuleFilters();
                 _data.StrictMode = false;
                 KeepHours();
                 SaveStore();
@@ -2839,6 +2819,40 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         }
 
         RaiseProtectionChanged();   // every view of the posture follows (0.99.204)
+    }
+
+    /// <summary>
+    /// Removes every filter the store names except lockdown's, for protection OFF. Found by
+    /// walking the store: there are ten collections of filter ids and a hand-written list is
+    /// a thing to forget. Hold <see cref="_dataLock"/>; the caller saves when it returns true.
+    /// </summary>
+    private bool RemoveRuleFilters()
+    {
+        var lockdown = _data.LockdownFilterIds.ToList();
+        var ids = new HashSet<ulong>();
+        CollectFilterIds(_data, ids, new HashSet<object>(ReferenceEqualityComparer.Instance));
+        ids.ExceptWith(lockdown);
+        bool active = _data.CustomRules.Any(c => c.Applied);
+        foreach (var c in _data.CustomRules) c.Applied = false;
+        if (ids.Count == 0) return active;
+        DiagnosticLog.Log($"Protection OFF: removing {ids.Count} filter(s) - "
+                        + "baseline, app rules, system rules, blocklists and scopes.");
+
+        // One at a time. RemoveFilters throws on the first real failure, so every id after
+        // it was skipped - and ClearAllFilterIds below then forgot them all anyway, leaving
+        // them installed with nothing naming them. One failed delete could orphan the block-all.
+        int failed = 0;
+        foreach (ulong id in ids)
+        {
+            uint r = _engine.TryDeleteFilter(id);
+            if (r != 0 && r != 0x80320003) failed++;
+        }
+        if (failed > 0)
+            DiagnosticLog.Log($"Protection OFF: {failed} filter(s) would not delete; "
+                            + "the sweep that follows will try them again.");
+        ClearAllFilterIds(_data);
+        _data.LockdownFilterIds = lockdown;
+        return true;
     }
 
     public void SetAlertsEnabled(bool enabled)
@@ -3434,7 +3448,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
 
     // ------------------------------------------------ system rules
     public bool IsSystemRuleOn(string key) =>
-        _data.SystemRules.TryGetValue(key, out var ids) && ids.Count > 0;
+        _data.SystemRules.TryGetValue(key, out var ids) && (ids.Count > 0 || !_data.StrictMode);   // off: switched on, and waiting
 
     public void SetSystemRule(string key, bool enabled)
     {
@@ -3447,7 +3461,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
             // Filter count matters: 0 means every layer this rule needs was
             // rejected, which otherwise looks identical to success.
             DiagnosticLog.Log($"System rule ON: {key} -> {ids.Count} filter(s) installed."
-                              + (ids.Count == 0 ? "  WARNING: no filters were accepted." : ""));
+                              + (ids.Count > 0 ? "" : _data.StrictMode ? "  WARNING: no filters were accepted." : "  Protection is off."));
         }
         else
         {
@@ -3563,8 +3577,8 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
     }
 
     /// <summary>
-    /// Reinstalls every feature recorded by intent - system rules, scope blocks,
-    /// custom rules and the user's IP blocklist - from what the store says is ON.
+    /// Reinstalls every feature recorded by intent - system rules, blocked services, scope
+    /// blocks, custom rules and the user's IP blocklist - from what the store says is ON.
     /// Replaces ids rather than adding to them; the caller removes what old ids
     /// named. Called by RepairFiltering and by protection ON. Returns filters made.
     /// </summary>
@@ -3579,6 +3593,16 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
                 _data.SystemRules[key] = new List<ulong>();
                 DiagnosticLog.LogException($"Reinstall/system rule {key}", ex);
             }
+        }
+        // Here since 0.99.264: protection ON did not put them back, only the next restart did.
+        foreach (var name in _data.BlockedServices.Keys.ToList())
+        {
+            try
+            {
+                var ids = _engine.AddServiceBlock(name);
+                if (ids.Count > 0) { _data.BlockedServices[name] = ids; made += ids.Count; }
+            }
+            catch (Exception ex) { DiagnosticLog.LogException("Reinstall/service block", ex); }
         }
         foreach (var key in _data.ScopeFilters.Keys.ToList())
         {
@@ -3701,6 +3725,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
                 if (domains.Count == 0) { DiagnosticLog.Log($"Blocklist {key}: no domains to restore."); continue; }
                 for (int attempt = 1; attempt <= 5; attempt++)
                 {
+                    if (!_data.StrictMode) return;   // switching it on starts this again
                     List<ulong> ids;
                     try { ids = BlockDomainsViaWfp(domains); }
                     catch (Exception ex) { DiagnosticLog.LogException($"RestoreBlocklistWfp/{key}", ex); ids = new List<ulong>(); }
@@ -3729,7 +3754,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
 
     /// <summary>Is the given network scope (local | lan | incoming) currently blocked for this app?</summary>
     public bool IsScopeBlocked(string exePath, string scope) =>
-        _data.ScopeFilters.TryGetValue(ScopeKey(exePath, scope), out var ids) && ids.Count > 0;
+        _data.ScopeFilters.TryGetValue(ScopeKey(exePath, scope), out var ids) && (ids.Count > 0 || !_data.StrictMode);
 
     /// <summary>Turns a per-app network-scope block on or off. Filters install through the
     /// engine's fault-tolerant path and are fully removed when turned off.</summary>
@@ -5873,8 +5898,9 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
             return false;
         }
 
-        var ids = BlockDomainsViaWfp(domains);
-        if (ids.Count == 0)
+        // Protection off: recorded, and looked up when it is switched on.
+        var ids = _data.StrictMode ? BlockDomainsViaWfp(domains) : new List<ulong>();
+        if (ids.Count == 0 && _data.StrictMode)
         {
             _data.EnabledBlocklists.Remove(key);
             RebuildHostsBlock();
@@ -6139,10 +6165,20 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         imported.HoursZone = imported.ProtectSettings ? _data.HoursZone : "";
         var oldHours = _data.ProgramHours.SelectMany(p => p.FilterIds)
             .Concat(_data.CustomRules.Where(c => c.Hours != null).SelectMany(c => c.FilterIds)).ToList();
+        var former = new HashSet<ulong>();
+        CollectFilterIds(_data, former, new HashSet<object>(ReferenceEqualityComparer.Instance));
         _data = imported;
         _knownSet = null;
         KeepHours();
         RemoveHoursFilters(oldHours);   // after the new ones are in
+        if (!_data.StrictMode && EngineStarted)
+        {
+            // A profile with protection off: the filters of the one before go now (0.99.264).
+            ClearAllFilterIds(_data);
+            foreach (var c in _data.CustomRules) c.Applied = false;
+            if (_data.LockdownEngaged) _data.LockdownFilterIds = _engine.EngageLockdown();
+            foreach (ulong id in former) _engine.TryDeleteFilter(id);
+        }
         SaveStore();
         LoadVirusTotalKey("import");  // the imported key replaces the one in memory
         RaiseProtectionChanged();

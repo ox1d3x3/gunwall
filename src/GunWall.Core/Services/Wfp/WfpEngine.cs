@@ -124,6 +124,14 @@ public sealed class WfpEngine : IDisposable
     }
 
     /// <summary>
+    /// Whether protection is on (0.99.264). While it is off, no method that installs a rule
+    /// does anything: until then the switch only took out what was there, and every block
+    /// made afterwards was in force. Asked here, where no caller can forget it. Not asked by
+    /// lockdown, which is a switch of its own, nor by strict mode, which turns protection on.
+    /// </summary>
+    public Func<bool> ProtectionOn { get; set; } = () => true;
+
+    /// <summary>
     /// Blocks all network traffic (in and out, IPv4 and IPv6) for the given
     /// executable. Returns the list of created filter IDs so the caller can
     /// remove them later. The app path must be a normal file path
@@ -147,6 +155,7 @@ public sealed class WfpEngine : IDisposable
     /// </summary>
     public List<ulong> BlockApplicationDirectional(string exePath, bool outbound)
     {
+        if (!ProtectionOn.Invoke()) return new List<ulong>();
         EnsureReady();
         if (string.IsNullOrWhiteSpace(exePath))
             throw new ArgumentException("Executable path is required.", nameof(exePath));
@@ -181,6 +190,7 @@ public sealed class WfpEngine : IDisposable
 
     private List<ulong> AddAppFilters(string exePath, uint action, byte weight, string verb)
     {
+        if (!ProtectionOn.Invoke()) return new List<ulong>();
         EnsureReady();
         if (string.IsNullOrWhiteSpace(exePath))
             throw new ArgumentException("Executable path is required.", nameof(exePath));
@@ -638,7 +648,11 @@ public sealed class WfpEngine : IDisposable
     public List<ulong> EngageLockdown()
     {
         EnsureReady();
-        var ids = new List<ulong>(8);
+        var ids = new List<ulong>(24);
+        // Its own loopback permits (0.99.264): strict mode's are not there with protection off,
+        // and programs that talk to themselves on this PC would break.
+        foreach (var layer in AllAppLayers())
+            TryAdd(ids, () => AddLoopbackPermitFilter(layer));
         foreach (var layer in AllAppLayers())
             TryAdd(ids, () => AddGlobalBlockFilter(layer, LockdownWeight, "GunWall Lockdown"));
         // Traffic merely ROUTED through this machine never reaches the ALE
@@ -664,6 +678,7 @@ public sealed class WfpEngine : IDisposable
     /// </summary>
     public List<ulong> AddSystemRule(string key)
     {
+        if (!ProtectionOn.Invoke()) return new List<ulong>();
         var ids = new List<ulong>(4);
         try
         {
@@ -742,6 +757,7 @@ public sealed class WfpEngine : IDisposable
     public List<ulong> AddClosedNetworkRules(ulong adapter)
     {
         if (adapter == 0) throw new ArgumentException("a network rule needs its adapter");
+        if (!ProtectionOn.Invoke()) return new List<ulong>();
         EnsureReady();
         const string name = "GunWall public network";
         var ids = new List<ulong>(26);
@@ -798,6 +814,7 @@ public sealed class WfpEngine : IDisposable
     /// </summary>
     public List<ulong> AddServiceRule(bool block, string direction, string protocol, int[] ports, string name)
     {
+        if (!ProtectionOn.Invoke()) return new List<ulong>();
         var ids = new List<ulong>(4);
         try
         {
@@ -1414,6 +1431,7 @@ public sealed class WfpEngine : IDisposable
     public List<ulong> AddCustomRule(
         bool block, bool outbound, string protocol, string remoteAddress, int remotePort, int localPort = 0)
     {
+        if (!ProtectionOn.Invoke()) return new List<ulong>();
         var ids = new List<ulong>(2);
         try
         {
@@ -1679,6 +1697,7 @@ public sealed class WfpEngine : IDisposable
 
     public List<ulong> AddAppScopeBlock(string exePath, string scope)
     {
+        if (!ProtectionOn.Invoke()) return new List<ulong>();
         var ids = new List<ulong>(8);
         EnsureReady();
         IntPtr appIdPtr = GetAppId(exePath, out FWP_BYTE_BLOB blob);
@@ -1753,6 +1772,7 @@ public sealed class WfpEngine : IDisposable
     /// </summary>
     public List<ulong> AddServiceBlock(string serviceName)
     {
+        if (!ProtectionOn.Invoke()) return new List<ulong>();
         var ids = new List<ulong>(4);
         EnsureReady();
 
@@ -1841,6 +1861,7 @@ public sealed class WfpEngine : IDisposable
     /// rule that applies to only one address family is not.</summary>
     public List<ulong> AddGlobalRemoteIpBlock(string address, string reason)
     {
+        if (!ProtectionOn.Invoke()) return new List<ulong>();
         var ids = new List<ulong>(2);
         EnsureReady();
         if (!System.Net.IPAddress.TryParse(address, out var ip)) return ids;
@@ -1968,6 +1989,7 @@ public sealed class WfpEngine : IDisposable
     /// say which domain it came from instead of only naming an address.</summary>
     public List<ulong> AddAppRemoteIpBlock(string exePath, string address, string? label = null)
     {
+        if (!ProtectionOn.Invoke()) return new List<ulong>();
         var ids = new List<ulong>(2);
         EnsureReady();
         if (!System.Net.IPAddress.TryParse(address, out var ip)) return ids;

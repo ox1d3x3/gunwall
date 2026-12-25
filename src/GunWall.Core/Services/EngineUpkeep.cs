@@ -6,6 +6,7 @@ namespace GunWall.Services;
 /// it; the bench tests a fake.</summary>
 public interface IUpkeepPolicy
 {
+    bool StrictMode { get; }
     int ReactiveGeneration { get; }
     bool TamperWatchEnabled { get; }
     FirewallManager.TamperReport CheckIntegrity(bool repair);
@@ -138,10 +139,14 @@ public sealed class EngineUpkeep
             _openAtStart.IntersectWith(open);
         }
         SyncReactiveMemory();
-        EnforceP2pBlocks(conns, procs, notices);
-        EnforceBlockedDomains(conns, notices);
         TamperWatchTick(nowMs, notices);
-        EnforceAccessPolicies(conns, procs, notices);
+        // They also close connections, which protection off must not do (0.99.264).
+        if (_fw.StrictMode)
+        {
+            EnforceP2pBlocks(conns, procs, notices);
+            EnforceBlockedDomains(conns, notices);
+            EnforceAccessPolicies(conns, procs, notices);
+        }
         notices.AddRange(_fw.WatchUploads(procs, nowMs));
         notices.AddRange(_fw.WatchNetworks(nowMs));
         notices.AddRange(_fw.WatchHours(procs, nowMs));
