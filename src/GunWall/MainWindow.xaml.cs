@@ -523,7 +523,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             StartUpdateCheckLoop();
             _ = OfferFirstRunDownloadsAsync();
 
-            AboutText.Text = $"GunWall v0.99.258 - free, open-source, no telemetry. " +
+            AboutText.Text = $"GunWall v0.99.260 - free, open-source, no telemetry. " +
                              $"Your profile is saved at: {_firewall.ProfileFolder}";
 
             // Try event-driven detection (kernel net events). If it starts, it
@@ -874,6 +874,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         try { ShowServiceStoppedBanner(true); } catch { }
         try { SetEngineStatus("Engine: service stopped - reconnecting"); } catch { }
         try { SyncFirewallToggle(); } catch { /* the last state the service sent */ }
+        _filtersCounted = null;
+        RefreshSecurityCheck();
         try
         {
             Notify("warn", "GunWall's background service stopped",
@@ -4730,6 +4732,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (OnScreen && _warmTimer is { IsEnabled: false }) _warmTimer.Start();   // pages laid out ahead (0.99.244)
         UpdateGraphFrameHook();
         if (OnScreen && IsLoaded) RefreshVisiblePanel();
+        if (OnScreen && IsLoaded) RefreshSecurityCheck();
         UpdateHiddenTrim();
         UpdateAway();
     }
@@ -6109,7 +6112,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         // built when that page opens - it was previously built only for a tab
         // that no longer exists, which would have left it permanently empty.
         if (tag == "Rules") BuildSystemRulesUi();
-        if (tag == "Security") { BuildBlocklistCatUi(); RefreshDnsCombo(); }
+        if (tag == "Security") { BuildBlocklistCatUi(); RefreshDnsCombo(); ShowSecurityFine(false); SaySecurity(""); }
+        if (tag is "Security" or "Dashboard") RefreshSecurityCheck();
         if (tag == "Settings") { RefreshProfilesCombo(); RefreshProfileCombo(); RefreshBackupsCombo(); RefreshWinFwStatus(); }
 
         if (tag == "Dashboard") RedrawGraph();
@@ -7441,16 +7445,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             RefreshUpdatesUi();
             if (!r.Ok || !r.UpdateAvailable) return;
 
-            // No installer attached, or none that can be checked: offer the page.
-            if (r.AssetUrl.Length == 0 || r.AssetSha256.Length != 64)
-            {
-                var open = ThemedMessageBox.Show($"{r.Message}\n\nOpen the downloads page?",
-                    "Update available", MessageBoxButton.YesNo, MessageBoxImage.Information);
-                if (open == MessageBoxResult.Yes)
-                    try { Process.Start(new ProcessStartInfo(r.Url) { UseShellExecute = true }); } catch { }
-                return;
-            }
-
             string size = r.AssetSize > 0 ? $" ({r.AssetSize / 1024 / 1024} MB)" : "";
             var ask = ThemedMessageBox.Show(
                 $"{r.Message}\n\nDownload and install it now{size}?\n\n"
@@ -8348,6 +8342,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                            : $"Version {pendingVer} is available. Update now will download it first.";
 
         UpdateTrayIcon();   // the yellow dot follows the pending state
+        RefreshSecurityCheck();   // also at start: the first page opened before there was an engine to ask
     }
 
     /// <summary>
@@ -8494,8 +8489,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     }
 
     /// <summary>Fetches the installer into the profile folder, keeping it only if
-    /// its hash verified. An unverified file is never kept: offering to run it
-    /// later is exactly what the published checksum exists to prevent.</summary>
+    /// its hash is the signed one. Any other file is never kept: offering to run it
+    /// later is exactly what the signature exists to prevent.</summary>
     private async System.Threading.Tasks.Task<bool> DownloadPendingUpdateAsync(
         UpdateService.Result release)
     {
@@ -8526,14 +8521,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             System.IO.Directory.CreateDirectory(_firewall.UpdateFolder);
             var dl = await UpdateService.DownloadInstallerAsync(release);
 
-            if (!dl.Ok || !dl.Verified)
+            if (!dl.Ok)
             {
-                try
-                {
-                    if (dl.Path.Length > 0 && System.IO.File.Exists(dl.Path))
-                        System.IO.File.Delete(dl.Path);
-                }
-                catch { }
                 _firewall.SetPendingUpdate(release.Latest, "");
                 _firewall.NoteUpdateCheck($"Version {ShortVersion(release.Latest)} is "
                     + "available, but the download was not kept: " + dl.Message, succeeded: true);
@@ -8577,7 +8566,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     /// <summary>
     /// Installs a pending update - on a deliberate press, and never otherwise.
     ///
-    /// The release is re-read and the file hashed AGAIN against what is published
+    /// The release is re-read and the file hashed AGAIN against what is signed
     /// NOW, not when the file was fetched. And it is hashed and launched through
     /// one open handle that denies writers, so nothing can replace the file in the
     /// gap between the two. A verified path is not a verified file; this runs
@@ -8625,13 +8614,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 if (path.Length == 0) return;
             }
 
-            if (r.AssetSha256 is not { Length: 64 })
-            {
-                say("This release did not publish a checksum, so GunWall cannot check the "
-                    + "installer and will not run it. It is on the releases page.");
-                return;
-            }
-
             bool launched = false;
             using (var hold = new System.IO.FileStream(path, System.IO.FileMode.Open,
                                    System.IO.FileAccess.Read, System.IO.FileShare.Read))
@@ -8656,11 +8638,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             if (!launched)
             {
                 Services.DiagnosticLog.Log("Update: the stored installer no longer matches "
-                    + "the published checksum. Deleted rather than run.");
+                    + "the signed checksum. Deleted rather than run.");
                 _firewall.SetPendingUpdate(r.Latest, "");   // deletes the file
                 RefreshUpdatesUi();
                 say("The stored installer no longer matched the "
-                        + "published checksum and was deleted. Press Update now to fetch it "
+                        + "signed checksum and was deleted. Press Update now to fetch it "
                         + "again.");
                 return;
             }
@@ -9568,31 +9550,38 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         catch (Exception ex) { ShowError(ex); }
     }
 
-    private void WinFwOff_Click(object sender, RoutedEventArgs e)
+    private async void WinFwOff_Click(object sender, RoutedEventArgs e)
     {
         var ask = ThemedMessageBox.Show(
             "Turn off Windows Defender Firewall for all network profiles?\n\n" +
             "GunWall will keep protecting you, but turning the Windows firewall back on " +
             "later is recommended if you stop using GunWall.",
             "Turn off Windows Firewall", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
-        if (ask != MessageBoxResult.OK) return;
-        bool ok = WindowsFirewallService.SetEnabled(false);
-        _firewall.EventLog("Windows Firewall turned off");
-        RefreshWinFwStatus();
-        if (!ok)
-            ThemedMessageBox.Show("Couldn't change Windows Firewall (the command was blocked or failed).",
-                "GunWall", MessageBoxButton.OK, MessageBoxImage.Information);
+        if (ask == MessageBoxResult.OK) await SwitchWindowsFirewall(false);
     }
 
-    private void WinFwOn_Click(object sender, RoutedEventArgs e)
+    private async void WinFwOn_Click(object sender, RoutedEventArgs e) => await SwitchWindowsFirewall(true);
+
+    /// <summary>As administrator (0.99.260): the window has no such rights since 0.99.229,
+    /// and Windows refused the command. Returns what to say, "" when it worked.</summary>
+    private async Task<string> SwitchWindowsFirewall(bool on)
     {
-        bool ok = WindowsFirewallService.SetEnabled(true);
-        _firewall.EventLog("Windows Firewall turned on");
+        string said = NotDone(await RunAsAdmin(on ? "winfw-on" : "winfw-off"));
+        try { if (said.Length == 0) _firewall.EventLog($"Windows Firewall turned {(on ? "on" : "off")}"); }
+        catch (Exception ex) { Services.DiagnosticLog.LogException("SwitchWindowsFirewall", ex); }
         RefreshWinFwStatus();
-        if (!ok)
-            ThemedMessageBox.Show("Couldn't change Windows Firewall (the command was blocked or failed).",
-                "GunWall", MessageBoxButton.OK, MessageBoxImage.Information);
+        if (said.Length > 0 && WinFwStatus != null) WinFwStatus.Text += " " + said;
+        return said;
     }
+
+    /// <summary>One of <see cref="Services.Elevation.Tasks"/>, here when the window is
+    /// elevated and otherwise in a second GunWall that Windows asks about.</summary>
+    private static Task<int> RunAsAdmin(string task) => Task.Run(() => Services.Elevation.IsElevated
+        ? App.RunElevatedTask(task)
+        : Services.Elevation.RunSelfElevated("--elevated " + task, TimeSpan.FromSeconds(60)));
+
+    private static string NotDone(int code) =>
+        code == 0 ? "" : code == Services.Elevation.Cancelled ? "Not changed - administrator approval was declined." : $"Not changed (code {code}).";
 
     private void WinFwImport_Click(object sender, RoutedEventArgs e)
     {
@@ -9785,9 +9774,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     /// </summary>
     private async void EnableFirewall_Click(object sender, RoutedEventArgs e)
     {
-        if (!RequireEngine()) return;
-        bool turningOn = !_firewall.StrictMode;
+        if (RequireEngine()) await SetProtectionAsync(!_firewall.StrictMode);
+    }
 
+    private async Task SetProtectionAsync(bool turningOn)
+    {
         if (turningOn)
         {
             // GunWall's own dialog, like every other prompt (0.99.182). This used
@@ -9936,6 +9927,164 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     }
 
     /// <summary>Opens the packet log from the dashboard's decisions block.</summary>
+    // ---------------------------------------------- security check (0.99.260)
+    private int _securityAsk;
+    private bool _securityFixing;
+    private (int Expected, int Missing)? _filtersCounted;
+
+    /// <summary>Reads the facts and shows the card and the Overview's line, when one of the
+    /// two is on screen. On opening a page and after a change, never on a timer. The filters
+    /// are counted for the Security page only: the engine looks up every one of them.</summary>
+    private async void RefreshSecurityCheck()
+    {
+        bool card = PanelSecurity?.Visibility == Visibility.Visible;
+        if (!OnScreen || !(card || PanelDashboard?.Visibility == Visibility.Visible)) return;
+        int ask = ++_securityAsk;
+        try
+        {
+            bool engine = _engineReady && !_serviceLost;
+            // Not answered means not known, for that line only.
+            T? Engine<T>(Func<T> read) where T : struct { try { return engine ? read() : null; } catch { return null; } }
+            string? newer = null;
+            try { if (engine) newer = ShortVersion(_firewall.PendingUpdateVersion); } catch { }
+            var f = new SecurityFacts
+            {
+                Protecting = Engine(() => _firewall.StrictMode),
+                Paused = Engine(() => _firewall.IsSnoozed) == true,
+                Lockdown = Engine(() => _firewall.LockdownEngaged) == true,
+                PopupAllows = Engine(() => _firewall.PopupDefaultAllow && _firewall.PopupTimeoutSeconds > 0),
+                TamperWatch = Engine(() => _firewall.TamperWatchEnabled),
+                NewerVersion = newer,
+                UsesService = Remote,
+                ProtectSettings = Engine(() => _firewall.ProtectSettings),
+            };
+            f = await Task.Run(() => f with
+            {
+                // 1060: no such service. Anything else is no answer.
+                ServiceInstalled = BackgroundServiceControl.Sc($"query {BackgroundServiceControl.ServiceName}").Code switch { 0 => true, 1060 => false, _ => null },
+                ServiceEnabled = BackgroundServiceControl.IsEnabled(),
+                ServiceRunning = BackgroundServiceControl.IsRunning(),
+                WindowsFirewall = WindowsFirewallService.GetState(),
+            });
+            if (ask != _securityAsk) return;
+            if (card && engine)
+            {
+                if (!Remote) await Task.Delay(250);   // counted on this thread there: after the page has arrived
+                if (ask != _securityAsk) return;
+                (int, int) counted = (0, 0);   // the engine's own answer for "could not look"
+                try { await OffWindow(() => { var r = _firewall.CheckIntegrity(repair: false); counted = (r.Expected, r.Missing); }); }
+                catch (Exception ex) { Services.DiagnosticLog.LogException("SecurityCheck.Filters", ex); }
+                if (ask != _securityAsk) return;
+                _filtersCounted = counted;
+            }
+            if (_filtersCounted is { } c) f = f with { FiltersCounted = true, FiltersExpected = c.Expected, FiltersMissing = c.Missing };
+            ShowSecurityCheck(SecurityCheck.Rows(f));
+        }
+        catch (Exception ex) { Services.DiagnosticLog.LogException("RefreshSecurityCheck", ex); }
+    }
+
+    private void ShowSecurityCheck(List<SecurityRow> rows)
+    {
+        var fine = rows.Where(r => r.State == SecurityState.Fine).ToList();
+        SecurityOpenList.ItemsSource = rows.Where(r => r.State != SecurityState.Fine).ToList();
+        SecurityFineList.ItemsSource = fine;
+        SecurityHeadline.Text = SecurityCheck.Headline(rows);
+        SecurityDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty,
+            rows.Any(r => r.State == SecurityState.LookAt) ? "WarnText" : rows.Any(r => r.State == SecurityState.Unknown) ? "TextTertiary" : "AllowText");
+        SecurityFineCount.Text = fine.Count == 1 ? "1 check is fine" : $"{fine.Count} checks are fine";
+        SecurityFineBar.Visibility = fine.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        MetaSecurity.Content = SecurityCheck.Short(rows);
+    }
+
+    private void ShowSecurityFine(bool show)
+    {
+        SecurityFineList.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        SecurityFineToggle.Content = show ? "Hide" : "Show";
+    }
+
+    private void SaySecurity(string text)
+    {
+        SecurityNote.Text = text;
+        SecurityNote.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void SecurityFineToggle_Click(object sender, RoutedEventArgs e) => ShowSecurityFine(SecurityFineList.Visibility != Visibility.Visible);
+
+    private void OpenSecurityCheck_Click(object sender, RoutedEventArgs e)
+    {
+        NavSecurity.IsChecked = true;
+        SecurityScroll.ScrollToTop();
+    }
+
+    /// <summary>A line's button. Each one only makes protection stricter: the state is set,
+    /// never toggled, because the card may be older than the state.</summary>
+    private async void SecurityFix_Click(object sender, RoutedEventArgs e)
+    {
+        // One at a time: a refresh meanwhile draws the button again, enabled.
+        if (_securityFixing || sender is not Button { Tag: string key } button) return;
+        _securityFixing = true;
+        button.IsEnabled = false;
+        SaySecurity("");
+        try
+        {
+            switch (key)
+            {
+                case "protection":
+                    if (!RequireEngine()) break;
+                    if (_firewall.IsSnoozed) Resume_Click(sender, e);
+                    else if (!_firewall.StrictMode) await SetProtectionAsync(true);
+                    break;
+                case "filters":
+                    await OffWindow(() => _firewall.CheckIntegrity(repair: true));
+                    break;
+                case "service":
+                    if (!Remote && _engineLock == null)
+                    {
+                        // As in Settings: started now, it would run a second engine beside this window.
+                        SaySecurity("Not now - this window has not taken the engine from the service yet. Restart GunWall and try again.");
+                        break;
+                    }
+                    int code = await RunAsAdmin("service-on");
+                    if (code == 0) await Task.Run(() => { for (int i = 0; i < 20 && !BackgroundServiceControl.IsRunning(); i++) System.Threading.Thread.Sleep(500); });
+                    SaySecurity(NotDone(code));
+                    RefreshBackgroundServiceUi();
+                    if (code == 0 && _serviceLost) _ = ReconnectToServiceAsync();
+                    break;
+                case "popup":
+                    _firewall.SetPopupDefaultAllow(false);
+                    ShowSaved(() => PopupDefaultCombo.SelectedIndex = 0);
+                    break;
+                case "tamper":
+                    _firewall.SetTamperWatch(true);
+                    ShowSaved(() => TamperWatchCheck.IsChecked = true);
+                    break;
+                case "winfw":
+                    SaySecurity(await SwitchWindowsFirewall(true));
+                    break;
+                case "update":
+                    await InstallUpdateAsync(SaySecurity);
+                    break;
+                case "protect":
+                    _firewall.SetProtectSettings(true);
+                    RefreshProtectSettingsUi();
+                    break;
+            }
+        }
+        catch (Exception ex) { ShowError(ex); }
+        finally { _securityFixing = false; button.IsEnabled = true; }
+        Services.DiagnosticLog.Log($"Security check: button of \"{key}\" pressed. {SecurityNote.Text}".TrimEnd());
+        RefreshSecurityCheck();
+    }
+
+    /// <summary>Settings shows what the card saved, without counting it as a change to
+    /// apply: Apply writes every box, and an old one would undo the fix.</summary>
+    private void ShowSaved(Action set)
+    {
+        bool was = _suppressModeEvent;
+        _suppressModeEvent = true;
+        try { set(); } finally { _suppressModeEvent = was; }
+    }
+
     private void OpenPacketLog_Click(object sender, RoutedEventArgs e)
     {
         if (NavPackets != null) NavPackets.IsChecked = true;
@@ -10050,6 +10199,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 PortalStatus.Text = "Portal mode ended - protection is back to normal.";
         }
         catch (Exception ex) { Services.DiagnosticLog.LogException("OnProtectionChanged", ex); }
+        _filtersCounted = null;   // of the state before
+        RefreshSecurityCheck();
     }
 
     private void SyncFirewallToggle()

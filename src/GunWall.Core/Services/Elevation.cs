@@ -69,5 +69,5 @@ public static class Elevation
     /// <summary>The tasks GunWall.exe runs when started with --elevated (always as
     /// administrator, always headless). A fixed list: the argument picks one, it never
     /// names a command or a path.</summary>
-    public static readonly string[] Tasks = { "start-service", "service-on", "service-off", "uses-service-on", "uses-service-off" };
+    public static readonly string[] Tasks = { "start-service", "service-on", "service-off", "uses-service-on", "uses-service-off", "winfw-on", "winfw-off" };
 }

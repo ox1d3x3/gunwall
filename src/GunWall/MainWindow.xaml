@@ -607,7 +607,7 @@
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
                         <!-- Engine status (0.99.224, from the top bar). -->
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="Engine" FontSize="12.5"
@@ -634,10 +634,19 @@
                                    Style="{StaticResource DataCell}"
                                    Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,9" />
                         <TextBlock Grid.Row="4" Grid.Column="0" Text="Mode" FontSize="12.5"
-                                   Foreground="{DynamicResource TextTertiary}" />
+                                   Foreground="{DynamicResource TextTertiary}" Margin="0,0,0,9" />
                         <TextBlock Grid.Row="4" Grid.Column="1" x:Name="MetaMode" Text="—"
                                    FontSize="12.5" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextPrimary}" />
+                                   Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,9" />
+                        <!-- Security check (0.99.260): the card on the Security page in one line. -->
+                        <TextBlock Grid.Row="5" Grid.Column="0" Text="Security check" FontSize="12.5"
+                                   Foreground="{DynamicResource TextTertiary}" Margin="0,0,20,0" />
+                        <Button Grid.Row="5" Grid.Column="1" x:Name="MetaSecurity" Content="—"
+                                Style="{StaticResource ActionButton}" Click="OpenSecurityCheck_Click"
+                                HorizontalAlignment="Left" MinHeight="0" Padding="0" BorderThickness="0"
+                                Background="Transparent" FontSize="12.5" FontWeight="SemiBold"
+                                Foreground="{DynamicResource TextPrimary}"
+                                ToolTip="Open the security check on the Security page" />
                     </Grid>
                 </Grid>
 
@@ -2954,8 +2963,81 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <TextBlock Grid.Row="0" Text="Security &amp; Privacy" Style="{StaticResource H1}" Margin="0,0,0,12" />
-                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                <ScrollViewer x:Name="SecurityScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto">
                     <StackPanel>
+                        <!-- Security check (0.99.260). The lines are decided in SecurityCheck
+                             (GunWall.Core); colour only in the dots, words beside every one. -->
+                        <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                            <StackPanel>
+                                <StackPanel.Resources>
+                                    <DataTemplate x:Key="SecurityLine">
+                                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                                            <Grid MinHeight="52">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="19" />
+                                                    <ColumnDefinition Width="170" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <Ellipse Width="7" Height="7" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                                    <Ellipse.Style>
+                                                        <Style TargetType="Ellipse">
+                                                            <Setter Property="Fill" Value="{DynamicResource TextTertiary}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding State}" Value="LookAt">
+                                                                    <Setter Property="Fill" Value="{DynamicResource WarnText}" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding State}" Value="Fine">
+                                                                    <Setter Property="Fill" Value="{DynamicResource AllowText}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Ellipse.Style>
+                                                </Ellipse>
+                                                <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="13" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="2" Text="{Binding Text}" FontSize="13" TextWrapping="Wrap"
+                                                           Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,8,16,8" />
+                                                <Button Grid.Column="3" Content="{Binding Button}" Tag="{Binding Key}" Click="SecurityFix_Click"
+                                                        AutomationProperties.Name="{Binding ButtonName}" VerticalAlignment="Center" MinWidth="104">
+                                                    <Button.Style>
+                                                        <Style TargetType="Button" BasedOn="{StaticResource ActionButton}">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Button}" Value="">
+                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Button.Style>
+                                                </Button>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </StackPanel.Resources>
+                                <Grid Margin="0,0,0,8">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="SECURITY CHECK" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
+                                        <gw:InfoTip Text="What protects this PC, in one place. An amber dot is something to look at; a grey one is optional, or could not be read. It is read when this page opens. Every button makes protection stricter, and nothing changes until you press one." />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <Ellipse x:Name="SecurityDot" Width="7" Height="7" VerticalAlignment="Center" Margin="0,0,8,0"
+                                                 Fill="{DynamicResource TextTertiary}" />
+                                        <TextBlock x:Name="SecurityHeadline" Text="Checking..." FontSize="13"
+                                                   Foreground="{DynamicResource TextPrimary}" AutomationProperties.LiveSetting="Polite" />
+                                    </StackPanel>
+                                </Grid>
+                                <ItemsControl x:Name="SecurityOpenList" Focusable="False" ItemTemplate="{StaticResource SecurityLine}" />
+                                <ItemsControl x:Name="SecurityFineList" Focusable="False" ItemTemplate="{StaticResource SecurityLine}" Visibility="Collapsed" />
+                                <TextBlock x:Name="SecurityNote" Style="{StaticResource Muted}" Margin="0,12,0,0" TextWrapping="Wrap" Visibility="Collapsed"
+                                           AutomationProperties.LiveSetting="Polite" />
+                                <StackPanel x:Name="SecurityFineBar" Orientation="Horizontal" Margin="0,12,0,0" Visibility="Collapsed">
+                                    <TextBlock x:Name="SecurityFineCount" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                    <Button x:Name="SecurityFineToggle" Content="Show" Style="{StaticResource ActionButton}" Click="SecurityFineToggle_Click"
+                                            AutomationProperties.Name="Show or hide the checks that are fine" MinHeight="0" Padding="8,6" Margin="-8,-6" BorderThickness="0"
+                                            Background="Transparent" FontSize="12.5" Foreground="{DynamicResource TextPrimary}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
                         <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                             <StackPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
@@ -3703,7 +3785,7 @@
                         <StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                                 <TextBlock Text="UPDATES" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
-                                <gw:InfoTip Text="GunWall can look for new releases on its GitHub project. Checking sends nothing about you - it reads the release list. Nothing is ever installed on its own: an update waits until you press Update now." />
+                                <gw:InfoTip Text="GunWall can look for new releases on its GitHub project. Checking sends nothing about you - it reads the release list. Only a release signed with the project's own key is offered. Nothing is ever installed on its own: an update waits until you press Update now." />
                             </StackPanel>
 
                             <Grid Margin="0,0,0,8">
@@ -3733,7 +3815,7 @@
 
                             <StackPanel Orientation="Horizontal" Margin="24,0,0,8">
                                 <CheckBox x:Name="UpdAutoDownload" Content="Download updates when one is found" Checked="UpdAutoDownload_Changed" Unchecked="UpdAutoDownload_Changed" VerticalAlignment="Center" />
-                                <gw:InfoTip Text="Downloads and verifies the installer so Update now does not have to wait. It is still never run for you. Skipped on metered connections." />
+                                <gw:InfoTip Text="Downloads the installer and checks it against the release's signature, so Update now does not have to wait. It is still never run for you. Skipped on metered connections." />
                             </StackPanel>
 
                             <Grid Margin="0,4,0,0">

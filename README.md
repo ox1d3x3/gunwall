@@ -102,6 +102,7 @@ connection was allowed or blocked.
 
 - Signature verification that tells valid, unsigned and invalid signatures apart
 - Tamper detection for applications and for GunWall's own filters
+- A security check that says what protects this PC and is off, with a button to turn it on
 - VirusTotal lookups that send only the file's hash; the API key is stored encrypted
 - The profile is saved before every upgrade, with optional automatic backups
 - Update checks are off by default; an update is verified before it runs and never installs itself
@@ -182,6 +183,7 @@ monitoring is more polished. All four are signed; GunWall is not.
 | File | Notes |
 |---|---|
 | `GunWall-<version>-setup.exe` | Recommended. Includes the background service, and the uninstaller removes GunWall's filters before deleting anything. |
+| `GunWall-<version>-setup.exe.sig` | Signature for GunWall's own updater. You do not need it. |
 | `GunWall.exe` | Portable. No background service; Windows asks for administrator approval each time it opens. |
 
 1. **Run the download.** GunWall is not code-signed, so SmartScreen will warn you.
@@ -246,8 +248,9 @@ Planned: identifying WSL and other subsystem processes, verifying enforcement on
 networks with routable IPv6, attributing a kernel drop to the filter that caused
 it, and a multi-language interface.
 
-Not planned: code signing. A certificate is a recurring cost; the published
-checksums and the source code are the integrity check.
+Not planned: a Windows code-signing certificate, which is a recurring cost. Updates made
+from inside GunWall are checked against the project's own signing key; for a first download,
+the published checksums and the source code are the integrity check.
 
 [Full roadmap](ROADMAP.md)
 

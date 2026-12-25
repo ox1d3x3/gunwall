@@ -128,6 +128,8 @@ the icon cache (`Services/IconService.cs`) are in `src/GunWall`; the rest are in
 | `Services/EngineUpkeep.cs` | Enforcement on live connections, shared by the window and the background service: direct-connection (P2P) blocks, blocked-domain blocks, per-app access rules, and the tamper watch. Returns what the user should be told; the window shows it, the service logs it. |
 | `Services/DetectionHost.cs` | Runs detection: the 300 ms connection-table poll, kernel event subscription and its crash guard (`EventCrashGuard`). Hands every decision to one engine thread - the window's today, a service's later. |
 | `Services/ConnectionHistory.cs` | The connection history (0.99.258): counts connections in memory on the engine thread, writes one text file per UTC day from a timer, keeps the limits, searches. Owns the `history` folder (SYSTEM and administrators only) and its settings, which are not in the profile. |
+| `Services/SecurityCheck.cs` | The Security page's check card and the Overview's line (0.99.260): a pure function from facts to lines, where null means "not known" and is never fine. The window reads the facts when a page opens or something changes, and its buttons use the existing switches. |
+| `Services/UpdateService.cs`, `ReleaseSignature.cs` | The update check and download (0.99.259): the `.sig` file of a release is verified (ECDSA P-256, two built-in public keys), must name the release's version, and is the only source of the checksum the installer is compared with. |
 | `Services/ConnectionDetector.cs` | The approval pipeline: which apps to prompt for, monitoring-mode seeding, Packet Log verdicts (including drops by other software), country/ASN reactions. The window only displays its results. |
 | `Services/AppRuleEngine.cs` | Pure, testable first-match-wins evaluator plus the IP scope classifier. |
 | `Services/DnsResolver.cs`, `DnsMessage.cs` | Resolver, DoH transport, blocklists, CNAME-chain inspection, wire-format parsing. |
@@ -483,8 +485,9 @@ the interface, and the interface's own colours are never used for them.
   administrator can still remove WFP filters. Removal is detected and undone
   instead (see §4). The portable copy runs the firewall in its own window, so it
   still runs elevated.
-- **No code signing.** Builds are unsigned, which is also why
-  behavioural antivirus sometimes flags them.
+- **No code signing.** Builds carry no Windows (Authenticode) signature, which is also why
+  behavioural antivirus sometimes flags them. Updates are signed with the project's own key
+  instead (`ReleaseSignature.cs`), which GunWall checks and Windows does not.
 - **No kernel-mode callout driver.** Mature user-mode WFP firewalls do not use
   one either; it would require driver signing and carry BSOD risk that
   contradicts being free, portable, and install-free.

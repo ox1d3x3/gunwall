@@ -53,6 +53,7 @@ Anything that causes GunWall to fail at its job or to weaken the system:
 - Filters left behind after removal, uninstall, or a crash
 - Privilege escalation, or a way for an unprivileged process to alter GunWall's
   rules or stored configuration
+- A way to have GunWall install an update the project did not sign
 - Tampering with the rule store, backups, or the hosts-file integration
 - Leaks of data GunWall promises to keep local, including DNS queries escaping
   unencrypted when Secure DNS is configured fail-closed
@@ -62,7 +63,7 @@ Anything that causes GunWall to fail at its job or to weaken the system:
 - **Antivirus false positives.** A firewall performs the same low-level
   operations malware does; unsigned builds are sometimes flagged heuristically.
   See the README for context.
-- **The absence of code signing and installer hardening.** These are known gaps,
+- **The absence of Windows code signing and installer hardening.** These are known gaps,
   tracked openly in the roadmap toward 1.0.
 - **Programs already running as the signed-in user, while Protect settings is off.**
   GunWall's window opens without administrator rights, so such a program can press its
@@ -75,8 +76,11 @@ Anything that causes GunWall to fail at its job or to weaken the system:
 
 ## Cryptography
 
-GunWall has no public-key cryptography of its own. Files and updates are compared by
-SHA-256, and the VirusTotal key is encrypted by Windows (DPAPI). HTTPS and DNS over HTTPS
+Releases are signed with ECDSA P-256 (SHA-256). The public keys, a main and a spare one, are in
+`ReleaseSignature.cs`; the private keys are kept off GitHub. GunWall installs an update only
+when the signature names its version and its SHA-256. This signature is not post-quantum: it
+has to hold only at the moment of an update, and the key type can change with a signed
+update. Files are compared by SHA-256, and the VirusTotal key is encrypted by Windows (DPAPI). HTTPS and DNS over HTTPS
 use the TLS built into Windows, so protection against future quantum computers follows
 Windows: Windows 11 24H2 and later includes post-quantum key exchange (ML-KEM), which is
 off until an administrator enables it. GunWall does not change that setting.

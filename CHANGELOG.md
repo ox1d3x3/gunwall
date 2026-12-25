@@ -15,6 +15,33 @@ All notable changes to GunWall are recorded here. Format follows
 
 ---
 
+## [0.99.260] — 2026-12-25
+
+### Added
+- **Security check**, the first card on the Security page: what protects this PC and is off,
+  with a button to turn it on. It covers protection, GunWall's filters in Windows, the
+  background service, the popup time limit, the tamper watch, Windows Firewall, updates and
+  Protect settings. What is fine is folded away; what is optional is not counted.
+- The Overview shows its result in one line. Click it to open the card.
+
+### Fixed
+- **Turn off / Turn on Windows Firewall** in Settings did not work in the installed version,
+  whose window runs without administrator rights. Windows now asks for approval.
+- The connection history lost up to five minutes when another program held its file open at
+  that moment. The connections are now written with the next ones.
+
+## [0.99.259] — 2026-12-25
+
+### Added
+- Updates are signed. GunWall installs a new version from inside the app only when the release
+  carries a signature made with the project's own key, for exactly that version and that
+  installer. A replaced file, or an older version published again as a new one, is refused.
+
+### Changed
+- The checksum GunWall compares an update with comes from the signature, no longer from GitHub.
+- A release without a valid signature is not offered or downloaded; GunWall says why and does
+  not link to its page.
+
 ## [0.99.258] — 2026-12-25
 
 ### Added

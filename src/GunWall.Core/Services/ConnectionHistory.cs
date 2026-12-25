@@ -91,6 +91,7 @@ public sealed class ConnectionHistory : IDisposable
     private volatile string _problem = "";
     private volatile bool _recording;
     private int _writing;
+    private volatile bool _held;   // the last write failed: the timer tries again, not every connection
     private DateTime _tidied;
     private bool _disposed;
 
@@ -185,7 +186,7 @@ public sealed class ConnectionHistory : IDisposable
             row.Reason = ShownName.Safe(p.Reason);
             full = _table.Count >= MaxRowsInMemory;
         }
-        if (full && Interlocked.Exchange(ref _writing, 1) == 0)
+        if (full && !_held && Interlocked.Exchange(ref _writing, 1) == 0)
             Task.Run(() => { try { Write(); } finally { Volatile.Write(ref _writing, 0); } });
     }
 
@@ -215,22 +216,33 @@ public sealed class ConnectionHistory : IDisposable
         {
             Dictionary<Key, Row> rows;
             lock (_gate) { rows = _table; _table = new(); }
-            try
-            {
-                foreach (var day in rows.GroupBy(r => r.Value.Last.Date))
+            bool held = false;
+            foreach (var day in rows.GroupBy(r => r.Value.Last.Date).ToList())
+                try
                 {
                     Locate(day);
                     Append(DayFile(day.Key), day);
                 }
-            }
-            catch (Exception ex)
-            {
-                Interlocked.Add(ref _leftOut, rows.Values.Sum(r => r.Count));
-                DiagnosticLog.LogException("History.Write", ex);
-            }
+                catch (Exception ex)
+                {
+                    held = true;
+                    Keep(day);
+                    DiagnosticLog.LogException("History.Write", ex);
+                }
+            _held = held;
             try { if (Directory.Exists(_dir)) Tidy(); }
             catch (Exception ex) { DiagnosticLog.LogException("History.Tidy", ex); }
         }
+    }
+
+    /// <summary>Back into the table, to be written with the next ones (0.99.260): another
+    /// program can hold a day file open for a moment.</summary>
+    private void Keep(IEnumerable<KeyValuePair<Key, Row>> rows)
+    {
+        lock (_gate)
+            foreach (var (k, r) in rows)
+                if (_table.Count < MaxRowsInMemory * 2 || _table.ContainsKey(k)) Add(_table, k, r);
+                else Interlocked.Add(ref _leftOut, r.Count);
     }
 
     private void Locate(IEnumerable<KeyValuePair<Key, Row>> rows)
@@ -244,19 +256,25 @@ public sealed class ConnectionHistory : IDisposable
         }
     }
 
+    /// <summary>All of the rows or, on an error, none: they are written again later.</summary>
     private void Append(string file, IEnumerable<KeyValuePair<Key, Row>> rows)
     {
         long size = File.Exists(file) ? new FileInfo(file).Length : 0;
         if (size > MaxDayBytes * 9 / 10) size = Merge(file);   // makes room, when rows repeat
-        using var w = new StreamWriter(file, append: true);
+        long leftOut = 0;
+        var text = new StringBuilder();
         foreach (var (k, r) in rows)
         {
             string line = Line(k, r);
             size += Encoding.UTF8.GetByteCount(line) + 1;
-            if (size > MaxDayBytes) { Interlocked.Add(ref _leftOut, r.Count); continue; }
-            w.Write(line);
-            w.Write('\n');
+            if (size > MaxDayBytes) { leftOut += r.Count; continue; }
+            text.Append(line).Append('\n');
         }
+        using var f = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.Read, bufferSize: 0);
+        long start = f.Length;
+        try { f.Write(Encoding.UTF8.GetBytes(text.ToString())); }
+        catch { try { f.SetLength(start); } catch { } throw; }   // a full disk: no half line, no row twice
+        Interlocked.Add(ref _leftOut, leftOut);
     }
 
     /// <summary>One row per connection instead of one per five minutes.</summary>

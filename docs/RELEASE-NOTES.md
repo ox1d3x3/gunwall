@@ -7,7 +7,7 @@
 
 </div>
 
-# GunWall 0.99.258 — public beta
+# GunWall 0.99.260 — public beta
 
 A zero-trust application firewall for Windows 11, built on the Windows Filtering
 Platform. Free, MIT-licensed, no telemetry.
@@ -16,7 +16,8 @@ Platform. Free, MIT-licensed, no telemetry.
 
 | File | Use |
 |---|---|
-| `GunWall-0.99.258-setup.exe` | **Recommended.** Installs, upgrades in place keeping your rules, and its uninstaller removes every GunWall filter before deleting anything |
+| `GunWall-0.99.260-setup.exe` | **Recommended.** Installs, upgrades in place keeping your rules, and its uninstaller removes every GunWall filter before deleting anything |
+| `GunWall-0.99.260-setup.exe.sig` | Signature for GunWall's own updater. You do not need it |
 | `GunWall.exe` | Portable. Create `portable.txt` beside it to keep the data next to the executable |
 
 Each release lists the SHA-256 of every file. Check yours with
@@ -30,7 +31,7 @@ this version first writes to them it saves the profile as
 saved by an earlier version is encrypted on first start; an older build started
 afterwards cannot read it and needs the key entered again.
 
-## New in 0.99.235 to 0.99.258
+## New in 0.99.235 to 0.99.260
 
 - A live **Traffic map**: countries shaded by the data exchanged with them, a line to
   each busy country with download and upload streaks moving along it, and a hover
@@ -50,6 +51,8 @@ afterwards cannot read it and needs the key entered again.
   addresses and the direction.
 - **History**: what each program connected to over the last days and whether it was blocked,
   with search. Off until you start it; kept on this PC only, for 7, 30 or 90 days.
+- **Security check**: one card on the Security page says what protects this PC and is off, with
+  a button to turn it on. The Overview shows the result in one line.
 - The popup says how many other programs are waiting. Popup and notifications are easy to
   read on high-resolution screens and open with a smooth motion.
 - Sharp on every monitor, also when monitors use different scales.
@@ -64,6 +67,8 @@ afterwards cannot read it and needs the key entered again.
 - Security: GunWall runs on .NET 10, checks an installer at the moment it starts it, takes
   nothing about this PC from an imported profile, accepts only genuine DNS replies, and
   shows a mark where a file name tries to look like another.
+- Updates are signed: GunWall installs a new version only when it was signed with the
+  project's own key, which is not on GitHub.
 - Tables and rows of buttons fit the window at any size: long text is shortened, and
   nothing is out of reach past the edge.
 - Allow, Block and the other decisions no longer hold the window while the service
@@ -191,6 +196,8 @@ afterwards cannot read it and needs the key entered again.
 - The portable version has no background service, so its filters are not enforced
   from boot until GunWall starts; turn on **Run GunWall when Windows starts**
   (Settings → Preferences), or use the installer.
-- Releases are not code-signed. The published checksums are the integrity check.
+- Releases have no Windows code-signing certificate, so SmartScreen warns about a download.
+  The published checksums are the integrity check for a first download; updates from inside
+  GunWall are checked against the project's own key.
 
 The full detail of every release is in [CHANGELOG.md](../CHANGELOG.md).

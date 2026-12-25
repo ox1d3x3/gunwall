@@ -202,7 +202,7 @@ public partial class App : Application
 
     /// <summary>"GunWall.exe --elevated &lt;task&gt;": one of a fixed list (Elevation.Tasks),
     /// as administrator. 0 done, 1 failed, 2 not elevated or unknown.</summary>
-    private static int RunElevatedTask(string task)
+    internal static int RunElevatedTask(string task)
     {
         if (!Elevation.IsElevated || Array.IndexOf(Elevation.Tasks, task) < 0) return 2;
         try
@@ -228,6 +228,11 @@ public partial class App : Application
                     ServiceMode.Set(task == "uses-service-on");
                     DiagnosticLog.Log($"Elevated task: window uses the background service - {(task == "uses-service-on" ? "on" : "off")}.");
                     return 0;
+                case "winfw-on":
+                case "winfw-off":
+                    bool done = WindowsFirewallService.SetEnabled(task == "winfw-on");
+                    DiagnosticLog.Log($"Elevated task: Windows Firewall {(task == "winfw-on" ? "on" : "off")} - {(done ? "done" : "failed")}.");
+                    return done ? 0 : 1;
             }
         }
         catch (Exception ex) { DiagnosticLog.LogException("ElevatedTask/" + task, ex); return 1; }

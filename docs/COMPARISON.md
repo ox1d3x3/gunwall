@@ -113,7 +113,8 @@ maintained list, and remote monitoring of other machines.
 
 **All four are signed.** GunWall is not, deliberately — a certificate is a
 recurring cost this project will not pass on — but that means SmartScreen warnings
-and antivirus false positives that the others do not have.
+and antivirus false positives that the others do not have. Updates made from inside GunWall
+are checked against the project's own signing key, which Windows does not know about.
 
 ---
 

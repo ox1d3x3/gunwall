@@ -5700,18 +5700,17 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
     /// The installer of the newest release, fetched and verified by the service into
     /// the updates folder (the window cannot write there any more). The release is
     /// looked up here, not taken from the window: the service downloads only what the
-    /// project's own release names, and keeps it only when its published checksum
-    /// matches. "" when it is downloaded and verified; otherwise why not.
+    /// project's own release names, and keeps it only when its checksum is the
+    /// signed one. "" when it is downloaded and verified; otherwise why not.
     /// </summary>
     public async System.Threading.Tasks.Task<string> DownloadUpdateInServiceAsync()
     {
         var r = await UpdateService.CheckAsync();
         if (!r.Ok) return "the release could not be checked: " + r.Message;
-        if (!r.UpdateAvailable) { SetPendingUpdate("", ""); return "no newer version"; }
+        if (!r.UpdateAvailable) { SetPendingUpdate("", ""); return "there is no signed version to download"; }
         var dl = await UpdateService.DownloadInstallerAsync(r);
-        if (!dl.Ok || !dl.Verified)
+        if (!dl.Ok)
         {
-            try { if (dl.Path.Length > 0 && System.IO.File.Exists(dl.Path)) System.IO.File.Delete(dl.Path); } catch { }
             SetPendingUpdate(r.Latest, "");
             return "the download was not kept: " + dl.Message;
         }

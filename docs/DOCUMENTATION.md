@@ -123,7 +123,8 @@ Each release publishes the SHA-256 of every file:
 certutil -hashfile GunWall.exe SHA256
 ```
 
-If it matches, the file is byte-for-byte what was built from the published source.
+If it matches, the file is the one the release describes. The `.sig` file beside the installer
+is for GunWall itself, which checks it before every update; you do not need it.
 
 ### Where your data lives
 
@@ -508,6 +509,25 @@ kernel-level domain blocks, so give it a moment to re-establish.
 talkers, and recent allow/block decisions. **Apps seen** counts every application
 with a live connection plus every application you have a rule for; it, **Blocked**
 and **Allowed** are not affected by the search or options on the Applications page.
+**Security check**, top right, is the result of the card of that name; click it to open it.
+
+**Security check** (first card on the **Security** page) — what protects this PC and is off,
+each with a button that turns it on:
+
+| Line | To look at when |
+|---|---|
+| Protection | GunWall only monitors, or is paused |
+| Filters in Windows | some of GunWall's filters are missing from Windows. Counted when the page opens, while protection is on |
+| Background service | it is installed, but off or stopped |
+| Popup time limit | a popup allows the program when its time is up |
+| Tamper watch | it is off |
+| Windows Firewall | it is off while GunWall does not protect either. While GunWall protects, that is optional |
+| Updates | a newer version is waiting |
+| Protect settings | never: it is optional |
+
+An amber dot is something to look at. A grey one is optional, or says *Not known* when it
+could not be read; neither is counted as something to look at. **Show** lists what is fine. The buttons only make
+protection stricter, and nothing changes until you press one.
 
 **Activity** — a running history of what GunWall did and why.
 
@@ -691,7 +711,8 @@ Also in **Preferences**:
 **Connectivity check** detects a hotel or airport login page (captive portal);
 **Portal mode** pauses filtering for 5 minutes so you can sign in, then resumes.
 **Refresh interval** sets how often connections and the graph update - slower uses
-less CPU. **Windows Firewall** shows its state per profile.
+less CPU. **Windows Firewall** shows its state per profile and turns it on or off; Windows
+asks for an administrator's approval first.
 
 ### Appearance
 
@@ -704,8 +725,13 @@ switched with the sun/moon button at the top right of the window.
 - **Check for updates automatically** — Daily, Weekly or Monthly. **Off by default**
 - **Download updates when one is found** — skipped on metered connections
 - **Update now** — appears only when a release is waiting. The download is
-  verified again before it runs, and nothing installs without this press. A release
-  that publishes no checksum is not installed; the releases page is offered instead
+  verified again before it runs, and nothing installs without this press
+
+Every release carries a signature file, `GunWall-<version>-setup.exe.sig`, made with a key
+that is not on GitHub. GunWall has the matching public keys built in and offers a release only
+when the signature is valid for that version; the installer must then match the checksum
+inside it. If GunWall says a version **is not signed yet**, try again later. If it says the
+signature **is not valid**, do not install that release by hand either.
 
 While protection is on, a waiting update shows as a yellow dot on the tray icon.
 
@@ -936,7 +962,8 @@ Firewall rules. Both apply, and either can block a connection.
 
 **Why does Windows warn me when I run it?**
 GunWall is not code-signed. A certificate is a recurring cost this free project
-does not pass on. Verify the published SHA-256 instead — it proves the file matches
+does not pass on. Updates made from inside GunWall are checked against the project's own
+signing key. For a first download, verify the published SHA-256 instead — it proves the file matches
 source you can read.
 
 **I closed GunWall. Why is the internet still blocked?**
