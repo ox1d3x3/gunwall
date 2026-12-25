@@ -299,7 +299,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
             int bar = kv.Value.IndexOf('|');
             if (bar <= 0) continue;
             string status = kv.Value[..bar], disp = kv.Value[(bar + 1)..];
-            if (EffectiveStatus(kv.Key).ToString() == status) continue;
+            if (RuleStatus(kv.Key).ToString() == status) continue;
             if (status == "Allowed") AllowApp(kv.Key, disp);
             else if (status == "Blocked") BlockApp(kv.Key, disp);
             else continue;
@@ -336,6 +336,11 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
             if (_data.TempBlocks.TryGetValue(exePath, out var until) && until > DateTime.UtcNow)
                 return $"Timed block \u2014 until {until.ToLocalTime():HH:mm}";
             return "App rule \u2014 Block";
+        }
+        if (HoursBlock(exePath) is { } hours)
+        {
+            blocked = true;
+            return "Hours \u2014 blocked" + (hours.UntilUtc is { } on ? $" until {RuleHours.At(on)}" : "");
         }
 
         foreach (var r in _data.CustomRules)   // first enabled match, filter order
@@ -943,7 +948,13 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         // misreports an application's, because it is the thing the reader uses
         // to judge everything else.
         if (IsOwnExecutable(exePath)) return AppStatus.Allowed;
+        return HoursBlock(exePath) != null ? AppStatus.Blocked : RuleStatus(exePath);
+    }
 
+    /// <summary>The same without the hours, which come and go beside the rule.</summary>
+    private AppStatus RuleStatus(string exePath)
+    {
+        if (IsOwnExecutable(exePath)) return AppStatus.Allowed;
         if (IsBlocked(exePath)) return AppStatus.Blocked;
         if (_data.StrictMode && !IsAllowed(exePath)) return AppStatus.Blocked;
         return AppStatus.Allowed;
@@ -955,6 +966,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
     /// </summary>
     public void AllowApp(string exePath, string displayName)
     {
+        FollowHours(exePath);
         UnblockApp(exePath);
         // Allowing for good an app that was allowed once keeps it past the restart.
         lock (_dataLock)
@@ -1400,6 +1412,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         bool store = StorePackagePaths.Split(exePath) != null;
         if (!store && VersionedPaths.Split(exePath) == null) return false;
         if (IsOwnExecutable(exePath)) return false;
+        FollowHours(exePath);   // before the new version can be allowed
         FirewallRule? prior;
         lock (_dataLock)
         {
@@ -2313,6 +2326,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
                 _data.ScopeFilters.Remove(key);
                 any = true;
             }
+            try { any |= DropHours(exePath); } catch (InvalidOperationException ex) { DiagnosticLog.LogException("ForgetApp/hours", ex); }
             foreach (var k in _data.AccessPolicies.Keys.Where(k => string.Equals(k, exePath, StringComparison.OrdinalIgnoreCase)).ToList())
             { _data.AccessPolicies.Remove(k); any = true; }
             foreach (var k in _data.TempBlocks.Keys.Where(k => string.Equals(k, exePath, StringComparison.OrdinalIgnoreCase)).ToList())
@@ -2379,7 +2393,9 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
                     sb.Append(r.ExecutablePath).Append('=').Append((int)r.Status).Append(';');
                 foreach (var c in _data.CustomRules.OrderBy(c => c.Id, StringComparer.Ordinal))
                     sb.Append(c.Block ? 'B' : 'A').Append(c.Outbound ? 'O' : 'I')
-                      .Append(c.Protocol).Append(c.RemoteAddress).Append(';');
+                      .Append(c.Protocol).Append(c.RemoteAddress).Append(c.Hours?.Text).Append(';');
+                foreach (var p in _data.ProgramHours.OrderBy(p => p.ExecutablePath, StringComparer.OrdinalIgnoreCase))
+                    sb.Append("H:").Append(p.ExecutablePath).Append('=').Append(p.Hours.Text).Append(';');
                 foreach (var k in _data.SystemRules.Keys.OrderBy(k => k)) sb.Append(k).Append(';');
                 foreach (var k in _data.BlockedServices.Keys.OrderBy(k => k)) sb.Append(k).Append(';');
                 foreach (var f in _data.AllowedFolders.OrderBy(f => f, StringComparer.OrdinalIgnoreCase)) sb.Append("F:").Append(f).Append(';');
@@ -2409,6 +2425,8 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         foreach (var id in _data.BlocklistFilterIds) yield return id;
         foreach (var id in _data.EntityReactiveFilters) yield return id;
         foreach (var id in _data.NetworkFilterIds) yield return id;
+        foreach (var p in _data.ProgramHours)
+            foreach (var id in p.FilterIds) yield return id;
         foreach (var r in _data.Rules)
             foreach (var id in r.FilterIds) yield return id;
         // Custom rules were missing here, so a restart that cleared them went
@@ -2538,6 +2556,9 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
                     _data.StrictFilterIds = _engine.EngageStrictMode();
                     made += _data.StrictFilterIds.Count;
                 }
+                foreach (var p in _data.ProgramHours) p.FilterIds = new List<ulong>();
+                KeepHours(programsOnly: true);   // before anything is allowed
+                made += _data.ProgramHours.Sum(p => p.FilterIds.Count);
                 _data.SelfFilterIds = _engine.PermitApplication(Environment.ProcessPath ?? "");
                 made += _data.SelfFilterIds.Count;
 
@@ -2682,6 +2703,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
             // 1) Base block + loopback keep-alive (atomic transaction).
             _data.StrictFilterIds = _engine.EngageStrictMode();
             _data.StrictMode = true;
+            KeepHours(programsOnly: true);   // before anything is allowed
 
             // Forget the "seen" list: applications GunWall has noticed but the user
             // never decided on prompt again when they next connect. Approvals and
@@ -2800,6 +2822,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
 
                 ClearAllFilterIds(_data);
                 _data.StrictMode = false;
+                KeepHours();
                 SaveStore();
             }
 
@@ -2882,6 +2905,15 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         rule.Applied = false;
         if (string.IsNullOrEmpty(rule.Id) || _data.CustomRules.Any(r => r.Id == rule.Id))
             rule.Id = Guid.NewGuid().ToString("N")[..8];
+        if (rule.Hours != null)
+        {
+            CheckHours(rule.Hours);
+            (rule.HoursOn, rule.UntilUtc, rule.Applied, rule.FilterIds) = (false, null, false, new());   // not the caller's to say
+            _data.CustomRules.Add(rule);
+            KeepHours();
+            SaveStore();
+            return;
+        }
         if (rule.Enabled)
         {
             rule.FilterIds = _engine.AddCustomRule(
@@ -3472,6 +3504,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         + _data.LockdownFilterIds.Count
         + _data.SelfFilterIds.Count
         + _data.NetworkFilterIds.Count
+        + _data.ProgramHours.Sum(p => p.FilterIds.Count)
         + _data.ScopeFilters.Values.Sum(v => v.Count);
 
     private static string ScopeKey(string exePath, string scope) => exePath.ToLowerInvariant() + "|" + scope;
@@ -3560,6 +3593,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         foreach (var c in _data.CustomRules)
         {
             if (!c.Enabled) { c.FilterIds = new List<ulong>(); continue; }
+            if (c.Hours != null) { c.FilterIds = new List<ulong>(); continue; }   // KeepHours, below
             try
             {
                 c.FilterIds = _engine.AddCustomRule(c.Block, c.Outbound, c.Protocol, c.RemoteAddress, c.RemotePort, c.LocalPort);
@@ -3583,7 +3617,8 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         made += blocklist.Count;
         _data.NetworkFilterIds = NewNetworkFilters();
         made += _data.NetworkFilterIds.Count;
-        return made;
+        KeepHours();   // the custom rules whose time it is
+        return made + _data.CustomRules.Where(c => c.Hours != null).Sum(c => c.FilterIds.Count);
     }
 
     private int _reactiveGeneration;
@@ -4127,6 +4162,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
             // prompt; enumerating _data.Rules while that happens throws, and the
             // caller sees an empty prune rather than a broken one.
             RecordMissingSigners();
+            MoveHoursOfUpdated();
             List<FirewallRule> dead;
             lock (_dataLock)
                 dead = _data.Rules
@@ -4669,6 +4705,184 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         }
         return ids;
     }
+
+    // ---------------------------------------------- rules on a schedule (0.99.263)
+    private const int MaxProgramHours = 500;
+    private const long ZoneEveryMs = 30_000;
+    private HoursKeeper? _hours;
+    private long? _zoneReadMs;
+
+    private HoursKeeper Hours => _hours ??= new HoursKeeper(
+        path => IsApplicablePath(path) ? _engine.BlockApplication(path) : new List<ulong>(),   // gone: nothing to block
+        c => _engine.AddCustomRule(c.Block, c.Outbound, c.Protocol, c.RemoteAddress, c.RemotePort, c.LocalPort),
+        RemoveHoursFilters);
+
+    private bool AnyHours => _data.ProgramHours.Count > 0 || _data.CustomRules.Any(c => c.Hours != null);
+
+    /// <summary>The ones Windows still holds: they are tried again.</summary>
+    private List<ulong> RemoveHoursFilters(List<ulong> ids)
+    {
+        var left = ids.Where(id => _engine.TryDeleteFilter(id) is not (0 or 0x80320003)).ToList();
+        if (left.Count > 0) DiagnosticLog.Log($"Hours: Windows did not remove {left.Count} of {ids.Count} filter(s).");
+        return left;
+    }
+
+    private ProgramHours? HoursBlock(string exePath) =>
+        _data.ProgramHours.Find(p => p.Blocked && string.Equals(p.ExecutablePath, exePath, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The time zone the hours are read in. Every user of a PC may change its time zone,
+    /// so while Protect settings is on they keep the one they had.</summary>
+    private TimeZoneInfo ZoneOfHours(long nowMs)
+    {
+        // .NET remembers the first time zone it saw until it is told to forget it.
+        if (_zoneReadMs is not { } read || nowMs - read >= ZoneEveryMs)
+        {
+            _zoneReadMs = nowMs;
+            TimeZoneInfo.ClearCachedData();
+        }
+        if (!_data.ProtectSettings) return TimeZoneInfo.Local;
+        if (_data.HoursZone.Length == 0) _data.HoursZone = TimeZoneInfo.Local.Id;
+        try { return TimeZoneInfo.FindSystemTimeZoneById(_data.HoursZone); }
+        catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException) { return TimeZoneInfo.Local; }
+    }
+
+    public string HoursZone => _data.ProtectSettings ? _data.HoursZone : "";
+
+    /// <summary>After any change to rules, protection or the profile. The caller saves.</summary>
+    private void KeepHours(bool programsOnly = false)
+    {
+        if (!AnyHours) return;
+        long now = Environment.TickCount64;
+        lock (_dataLock) Hours.Keep(_data, DateTime.UtcNow, ZoneOfHours(now), now, again: true, programsOnly);
+    }
+
+    private static void CheckHours(RuleHours hours)
+    {
+        if (hours.Problem is { Length: > 0 } why) throw new ArgumentException(why);
+    }
+
+    public IReadOnlyList<ProgramHours> GetProgramHours()
+    {
+        lock (_dataLock) return _data.ProgramHours.ToList();
+    }
+
+    public void AddProgramHours(string exePath, string displayName, RuleHours hours)
+    {
+        lock (_dataLock)
+        {
+            FollowHours(exePath);   // an older version's are its own: not a way to give it wider ones
+            if (_data.ProgramHours.Any(p => string.Equals(p.ExecutablePath, exePath, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("This program has hours already.");
+            // Nor for a version that is still to come.
+            if (!IsApplicablePath(exePath)) throw new InvalidOperationException("This program's file is not there.");
+            SetProgramHours(exePath, displayName, hours);
+        }
+    }
+
+    public void SetProgramHours(string exePath, string displayName, RuleHours? hours)
+    {
+        if (string.IsNullOrWhiteSpace(exePath) || IsOwnExecutable(exePath)) throw new ArgumentException("GunWall itself cannot have hours.");
+        if (hours != null) CheckHours(hours);
+        string name = ShownName.Safe(displayName);
+        lock (_dataLock)
+        {
+            var p = _data.ProgramHours.Find(p => string.Equals(p.ExecutablePath, exePath, StringComparison.OrdinalIgnoreCase));
+            if (hours == null) { if (!DropHours(exePath)) return; }
+            else if (p != null) p.Hours = hours;
+            else if (_data.ProgramHours.Count >= MaxProgramHours) throw new InvalidOperationException($"At most {MaxProgramHours} programs can have hours.");
+            else _data.ProgramHours = _data.ProgramHours.Append(new ProgramHours { ExecutablePath = exePath, DisplayName = name, Hours = hours }).ToList();
+            KeepHours();
+            SaveStore();
+        }
+        EventLog(hours == null ? $"{name}: hours removed" : $"{name}: internet {(hours.Except ? "" : "only ")}{hours.Text}");
+    }
+
+    /// <summary>With those of its older versions, or it would take them over again.</summary>
+    private bool DropHours(string exePath)
+    {
+        var gone = _data.ProgramHours.Where(p => string.Equals(p.ExecutablePath, exePath, StringComparison.OrdinalIgnoreCase)
+                                              || HoursKeeper.Newer(exePath, p.ExecutablePath)).ToList();
+        // One that would not go keeps its entry, or nothing would know the block is there.
+        foreach (var p in gone)
+            if ((p.FilterIds = RemoveHoursFilters(p.FilterIds)).Count > 0) throw new InvalidOperationException("Windows did not remove the block. Try again.");
+        _data.ProgramHours = _data.ProgramHours.Except(gone).ToList();
+        return gone.Count > 0;
+    }
+
+    /// <summary>Once a second, with the other upkeep.</summary>
+    public List<UpkeepNotice> WatchHours(Dictionary<int, (string Name, string Path)> procs, long nowMs)
+    {
+        var notices = new List<UpkeepNotice>();
+        if (_data.ProtectSettings && _data.HoursZone.Length == 0)
+            lock (_dataLock) { ZoneOfHours(nowMs); SaveStore(); }   // on since before there were hours
+        if (!AnyHours) return notices;
+        lock (_dataLock)
+        {
+            var utc = DateTime.UtcNow;
+            var running = procs.Values.Select(p => p.Path ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var before = _data.ProgramHours.Where(p => p.Blocked).Select(p => p.ExecutablePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var followed = Hours.FollowRunning(_data, running);
+            var at = ZoneOfHours(nowMs);
+            if (Hours.Keep(_data, utc, at, nowMs, again: followed.Count > 0) || followed.Count > 0) SaveStore();
+            foreach (var p in _data.ProgramHours)
+                if (p.Blocked != before.Contains(p.ExecutablePath))
+                    EventLog($"{p.DisplayName}: {(p.Blocked ? "outside its hours, blocked" : "its hours began")}"
+                           + (p.Blocked && p.FilterIds.Count == 0 && IsApplicablePath(p.ExecutablePath) ? " - Windows refused the block, tried again every minute" : ""));
+            foreach (var (p, minutes) in Hours.EndingSoon(_data, utc, running, IsAllowed))
+                notices.Add(new UpkeepNotice("info", $"{HoursKeeper.Short(p.DisplayName)} loses the internet in {minutes} minute{(minutes == 1 ? "" : "s")}",
+                    $"Its hours end at {RuleHours.At(p.UntilUtc!.Value, at, utc)}.", "hours", p.ExecutablePath, utc));
+        }
+        return notices;
+    }
+
+    public bool HasHoursBlocks => _data.ProgramHours.Any(p => p.Blocked);
+    public bool IsCutByHours(string exePath) => HoursBlock(exePath) is { FilterIds.Count: > 0 };
+
+    public bool OutsideHours(string exePath)
+    {
+        FollowHours(exePath);
+        return HoursBlock(exePath) != null;
+    }
+
+    private void FollowHours(string exePath)
+    {
+        if (_data.ProgramHours.Count == 0) return;
+        lock (_dataLock)
+        {
+            if (HoursKeeper.Follow(_data, exePath) is not { } next) return;
+            KeepHours(programsOnly: true);
+            SaveStore();
+            DiagnosticLog.Log($"Hours: {next.DisplayName} updated, its hours followed it.");
+        }
+    }
+
+    /// <summary>The hours of a version that is gone go to the one that replaced it. Without one
+    /// they stay: a program that is back tomorrow still has them.</summary>
+    private void MoveHoursOfUpdated()
+    {
+        lock (_dataLock)
+        {
+            bool any = false;
+            foreach (var p in _data.ProgramHours.ToList())
+            {
+                if (IsApplicablePath(p.ExecutablePath) || !VolumeSaysGone(p.ExecutablePath)) continue;
+                if ((StorePackagePaths.FindUpdated(p.ExecutablePath) ?? VersionedPaths.FindUpdated(p.ExecutablePath)) is not { } next) continue;
+                HoursKeeper.Follow(_data, next);
+                if ((p.FilterIds = RemoveHoursFilters(p.FilterIds)).Count > 0) continue;   // next time
+                _data.ProgramHours = _data.ProgramHours.Where(x => x != p).ToList();
+                any = true;
+            }
+            if (!any) return;
+            KeepHours(programsOnly: true);
+            SaveStore();
+        }
+    }
+
+    public string HoursReport() => !AnyHours ? "Hours: none."
+        : $"Hours: {_data.ProgramHours.Count} program(s), {_data.ProgramHours.Count(p => p.Blocked)} outside them now, "
+          + $"{_data.ProgramHours.Sum(p => p.FilterIds.Count)} filter(s); {_data.CustomRules.Count(c => c.Hours != null)} custom rule(s), "
+          + $"{_data.CustomRules.Count(c => c.Hours != null && c.HoursOn)} on. Time zone: {TimeZoneInfo.Local.Id}"
+          + $"{(HoursZone.Length > 0 ? $", kept in {HoursZone}" : "")}.";
 
     public string NetworkSummary
     {
@@ -5919,8 +6133,16 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         imported.DnsSavedAdapters = _data.DnsSavedAdapters;
         imported.KnownNetworks = _data.KnownNetworks;        // where this PC has been (0.99.262)
         imported.NetworkFilterIds = _data.NetworkFilterIds;
+        // Filter numbers in the file are another PC's or another day's.
+        foreach (var p in imported.ProgramHours) (p.FilterIds, p.Blocked) = (new(), false);
+        foreach (var c in imported.CustomRules.Where(c => c.Hours != null)) (c.FilterIds, c.HoursOn, c.Applied) = (new(), false, false);
+        imported.HoursZone = imported.ProtectSettings ? _data.HoursZone : "";
+        var oldHours = _data.ProgramHours.SelectMany(p => p.FilterIds)
+            .Concat(_data.CustomRules.Where(c => c.Hours != null).SelectMany(c => c.FilterIds)).ToList();
         _data = imported;
         _knownSet = null;
+        KeepHours();
+        RemoveHoursFilters(oldHours);   // after the new ones are in
         SaveStore();
         LoadVirusTotalKey("import");  // the imported key replaces the one in memory
         RaiseProtectionChanged();
@@ -5937,6 +6159,10 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
     {
         if (_data.ProtectSettings == on) return;
         _data.ProtectSettings = on;
+        _data.HoursZone = "";
+        _zoneReadMs = null;
+        ZoneOfHours(Environment.TickCount64);   // on: today's time zone is kept from here
+        KeepHours();
         SaveStore();
         EventLog(on ? "Protect settings turned on - loosening changes need an administrator unlock"
                     : "Protect settings turned off");

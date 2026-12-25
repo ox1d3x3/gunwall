@@ -7,7 +7,7 @@
 
 </div>
 
-# GunWall 0.99.262 — public beta
+# GunWall 0.99.263 — public beta
 
 A zero-trust application firewall for Windows 11, built on the Windows Filtering
 Platform. Free, MIT-licensed, no telemetry.
@@ -16,8 +16,8 @@ Platform. Free, MIT-licensed, no telemetry.
 
 | File | Use |
 |---|---|
-| `GunWall-0.99.262-setup.exe` | **Recommended.** Installs, upgrades in place keeping your rules, and its uninstaller removes every GunWall filter before deleting anything |
-| `GunWall-0.99.262-setup.exe.sig` | Signature for GunWall's own updater. You do not need it |
+| `GunWall-0.99.263-setup.exe` | **Recommended.** Installs, upgrades in place keeping your rules, and its uninstaller removes every GunWall filter before deleting anything |
+| `GunWall-0.99.263-setup.exe.sig` | Signature for GunWall's own updater. You do not need it |
 | `GunWall.exe` | Portable. Create `portable.txt` beside it to keep the data next to the executable |
 
 Each release lists the SHA-256 of every file. Check yours with
@@ -31,7 +31,7 @@ this version first writes to them it saves the profile as
 saved by an earlier version is encrypted on first start; an older build started
 afterwards cannot read it and needs the key entered again.
 
-## New in 0.99.235 to 0.99.262
+## New in 0.99.235 to 0.99.263
 
 - A live **Traffic map**: countries shaded by the data exchanged with them, a line to
   each busy country with download and upload streaks moving along it, and a hover
@@ -59,6 +59,9 @@ afterwards cannot read it and needs the key entered again.
 - **Home and public networks**: on a network that is not your home, nobody else on it can
   connect to this PC, and file sharing and device search are off. GunWall asks once per
   network. Off until you turn it on, on the Security page.
+- **Hours**: give a program the internet only at some times, for example a game from 16:00
+  to 21:30 on weekdays. A notice comes 5 minutes before the end. A custom rule can have
+  hours too.
 - The popup says how many other programs are waiting. Popup and notifications are easy to
   read on high-resolution screens and open with a smooth motion.
 - Sharp on every monitor, also when monitors use different scales.

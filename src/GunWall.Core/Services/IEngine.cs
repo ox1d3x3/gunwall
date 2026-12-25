@@ -97,6 +97,14 @@ public interface IEngine
     [EngineAccess(Access.Read)] NetworkView GetNetworks();
     [EngineAccess(Access.Loosen)] void MakeNetworkHome(string id);
     [EngineAccess(Access.Tighten)] void MakeNetworkPublic(string id);
+    // Rules on a schedule (0.99.263).
+    [EngineAccess(Access.ReadProfile)] IReadOnlyList<ProgramHours> GetProgramHours();
+    /// <summary>The first hours of a program: they only take away. Refused when it has some.</summary>
+    [EngineAccess(Access.Tighten)] void AddProgramHours(string exePath, string displayName, RuleHours hours);
+    /// <summary>Changes them, or removes them with null.</summary>
+    [EngineAccess(Access.Loosen)] void SetProgramHours(string exePath, string displayName, RuleHours? hours);
+    /// <summary>The time zone Protect settings keeps the hours in, "" when they follow the PC.</summary>
+    [EngineAccess(Access.Read)] string HoursZone { get; }
     [EngineAccess(Access.Preference)] void ClearReviewWindowPending(string why);
     [EngineAccess(Access.Preference)] void ClearStalePendingUpdate();
     [EngineAccess(Access.Loosen)] void ClearStore();

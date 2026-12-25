@@ -525,7 +525,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             StartUpdateCheckLoop();
             _ = OfferFirstRunDownloadsAsync();
 
-            AboutText.Text = $"GunWall v0.99.262 - free, open-source, no telemetry. " +
+            AboutText.Text = $"GunWall v0.99.263 - free, open-source, no telemetry. " +
                              $"Your profile is saved at: {_firewall.ProfileFolder}";
 
             // Try event-driven detection (kernel net events). If it starts, it
@@ -1268,6 +1268,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         catch (Exception ex) { SampleStepError("EngineUpkeep", ex); }
         try { ShowNetworkLine(); } catch (Exception ex) { SampleStepError("ShowNetworkLine", ex); }
+        try { FollowRuleHours(); } catch (Exception ex) { SampleStepError("FollowRuleHours", ex); }
         try { RecordActivity(snap.Conns); } catch (Exception ex) { SampleStepError("RecordActivity", ex); }
         try
         {
@@ -2213,6 +2214,73 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (AppsList.SelectedItem is not AppInfo app) return;
         try { ShowAccessRulesDialog(app); }
         catch (Exception ex) { Services.DiagnosticLog.LogException("AccessRules", ex); ShowError(ex); }
+    }
+
+    // ------------------------------ rules on a schedule (0.99.263)
+    private void Hours_Click(object sender, RoutedEventArgs e)
+    {
+        if (AppsList.SelectedItem is AppInfo app) ShowHours(app);
+    }
+
+    private void ShowHours(AppInfo app)
+    {
+        if (!RequireEngine()) return;
+        try
+        {
+            string path = app.ExecutablePath;
+            var had = _firewall.GetProgramHours().FirstOrDefault(p => string.Equals(p.ExecutablePath, path, StringComparison.OrdinalIgnoreCase));
+            if (!AskHours(app.Name, had?.Hours, rule: false, out var hours) || had == null && hours == null) return;
+            if (had == null && !BlockAnyway(app.Name, path)) return;
+            if (had == null) _firewall.AddProgramHours(path, app.Name, hours!);
+            else _firewall.SetProgramHours(path, app.Name, hours);
+            RebuildAppsList();
+        }
+        catch (Services.Remote.SettingsLockedException) { }   // approval not given: nothing changed
+        catch (Exception ex) { ShowError(ex); }
+    }
+
+    private bool AskHours(string name, Services.RuleHours? now, bool rule, out Services.RuleHours? hours)
+    {
+        string kept = _firewall.HoursZone;
+        var zone = TimeZoneInfo.Local;
+        if (kept.Length > 0) try { zone = TimeZoneInfo.FindSystemTimeZoneById(kept); } catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException) { }
+        string note = string.Join("\n", new[]
+        {
+            _firewall.StrictMode ? "" : "Protection is off: hours are not applied.",
+            Remote ? "" : "This copy has no background service: hours are kept only while GunWall is open.",
+            zone.Id == TimeZoneInfo.Local.Id ? "" : $"Protect settings keeps the time of {zone.DisplayName}. Turn it off and on again to use the time of this PC.",
+        }.Where(s => s.Length > 0));
+        var dlg = new HoursWindow(name, now, rule, zone, note) { Owner = this };
+        bool saved = dlg.ShowDialog() == true;
+        hours = saved ? dlg.Hours : now;
+        return saved;
+    }
+
+    /// <summary>Asked before a program Windows or many apps share is blocked, for good or by hours.</summary>
+    private static bool BlockAnyway(string name, string path)
+    {
+        if (SharedRuntimes.IsWebView2(path)
+            && ThemedMessageBox.Show(SharedRuntimes.WebView2Note + "\n\nBlock Microsoft Edge WebView2 anyway?",
+                "Caution: shared by many apps", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return false;
+        return !FirewallManager.IsCriticalProcess(path)
+            || ThemedMessageBox.Show($"{name} is a core Windows process. Blocking it can break networking, " +
+                "updates, or sign-in.\n\nBlock it anyway?",
+                "Caution: system process", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
+    }
+
+    private Services.RuleHours? _ruleHours;
+
+    private void RuleWhen_Click(object sender, RoutedEventArgs e)
+    {
+        try { if (AskHours("the new rule", _ruleHours, rule: true, out var hours)) SetRuleWhen(hours); }
+        catch (Exception ex) { ShowError(ex); }
+    }
+
+    private void SetRuleWhen(Services.RuleHours? hours)
+    {
+        _ruleHours = hours;
+        RuleWhen.Content = hours == null ? "Always" : "At set times";
+        RuleWhen.ToolTip = hours?.Text;
     }
 
     /// <summary>A self-contained editor for one app's ordered access policy:
@@ -3293,9 +3361,19 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     }
 
     // ================================================================ custom rules
+    private string _ruleHoursShown = "";
+    private string RuleHoursState() => string.Join('|', _firewall.CustomRules.Where(r => r.Hours != null).Select(r => r.StatusText));
+
+    /// <summary>A rule with hours changes by itself while the page is open (0.99.263).</summary>
+    private void FollowRuleHours()
+    {
+        if (!_serviceLost && PanelRules.Visibility == Visibility.Visible && RuleHoursState() != _ruleHoursShown) RefreshRulesList();
+    }
+
     private void RefreshRulesList()
     {
         if (RulesList == null) return;
+        _ruleHoursShown = RuleHoursState();
         RulesList.ItemsSource = null;
         RulesList.ItemsSource = _firewall.CustomRules;
         if (BlocklistCount != null)
@@ -3342,12 +3420,16 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 RemoteAddress = addr,
                 RemotePort = port,
                 LocalPort = localPort,
-                Enabled = true
+                Enabled = true,
+                Hours = _ruleHours
             };
             _firewall.AddCustomRule(rule);
             RefreshRulesList();
 
-            if (!rule.Applied)
+            // From the profile: the service's copy knows, not the one that was sent to it.
+            // One with hours is not in force while it waits, or while protection is off.
+            if (_firewall.CustomRules.FirstOrDefault(r => r.Id == rule.Id) is { Applied: false } saved
+                && (saved.Hours == null || saved.HoursOn && _firewall.StrictMode))
                 ThemedMessageBox.Show(
                     "The rule was saved but the firewall filter could not be applied on this " +
                     "system (the condition may be unsupported). It shows as 'Not applied'.",
@@ -3356,6 +3438,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             RuleAddress.Clear();
             RulePort.Clear();
             RuleLocalPort.Clear();
+            SetRuleWhen(null);
         }
         catch (Exception ex) { ShowError(ex); }
     }
@@ -3763,8 +3846,20 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             }
         }
 
+        var withHours = new Dictionary<string, Services.ProgramHours>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in _firewall.GetProgramHours())
+        {
+            withHours[p.ExecutablePath] = p;
+            if (!known.ContainsKey(p.ExecutablePath)) known[p.ExecutablePath] = new AppInfo { Name = p.DisplayName, ExecutablePath = p.ExecutablePath };
+            if (p.Blocked && !_firewall.IsBlocked(p.ExecutablePath))
+                notes[p.ExecutablePath] = (notes.TryGetValue(p.ExecutablePath, out var n) && n.Temporary,
+                    "Blocked by its hours" + (p.UntilUtc is { } on ? $" until {Services.RuleHours.At(on)}." : "."));
+        }
+
         foreach (var a in known.Values)
         {
+            a.HasHours = withHours.TryGetValue(a.ExecutablePath, out var its);
+            a.OutsideHours = its is { Blocked: true } && !_firewall.IsBlocked(a.ExecutablePath);
             a.Status = _firewall.EffectiveStatus(a.ExecutablePath);
             a.UntilRestart = untilRestart.Contains(a.ExecutablePath);
             if (notes.TryGetValue(a.ExecutablePath, out var note)) { a.Temporary = note.Temporary; a.TemporaryNote = note.Note; }
@@ -3814,7 +3909,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             view = view.Where(a => a.ActiveConnections > 0
                 || _firewall.IsBlocked(a.ExecutablePath)
                 || _firewall.IsAllowed(a.ExecutablePath)
-                || _firewall.IsSilent(a.ExecutablePath));
+                || _firewall.IsSilent(a.ExecutablePath)
+                || a.HasHours);
 
         // The status chips (0.99.241): counted before they filter, so each says how
         // many it would show.
@@ -3825,6 +3921,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             "allowed" => counted.Where(a => a.Status == AppStatus.Allowed),
             "blocked" => counted.Where(a => a.Status == AppStatus.Blocked),
             "temporary" => counted.Where(a => a.Temporary),
+            "hours" => counted.Where(a => a.HasHours),
             "norule" => counted.Where(a => !ruled.Contains(a.ExecutablePath)),
             _ => counted,
         };
@@ -3921,6 +4018,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         cur.UntilRestart = next.UntilRestart;
         cur.Temporary = next.Temporary;
         cur.TemporaryNote = next.TemporaryNote;
+        cur.HasHours = next.HasHours;
+        cur.OutsideHours = next.OutsideHours;
         if (!SamePoints(cur.Spark as PointCollection, next.Spark as PointCollection)) cur.Spark = next.Spark;
         cur.SparkTip = next.SparkTip;
     }
@@ -3951,6 +4050,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         Set(ChipAllowed, "Allowed", rows.Count(a => a.Status == AppStatus.Allowed));
         Set(ChipBlocked, "Blocked", rows.Count(a => a.Status == AppStatus.Blocked));
         Set(ChipTemporary, "Temporary", rows.Count(a => a.Temporary));
+        Set(ChipHours, "Hours", rows.Count(a => a.HasHours));
         Set(ChipNoRule, "No rule", rows.Count(a => !ruled.Contains(a.ExecutablePath)));
     }
 
@@ -6278,22 +6378,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
         string path = app.ExecutablePath;
         if (_appActionsPending.Contains(path)) return;     // a second click while the first applies
+        if (app.OutsideHours) { ShowHours(app); return; }  // what its button says then
         bool block = _firewall.EffectiveStatus(path) != AppStatus.Blocked;
-        if (block && SharedRuntimes.IsWebView2(path))
-        {
-            var ask = ThemedMessageBox.Show(
-                SharedRuntimes.WebView2Note + "\n\nBlock Microsoft Edge WebView2 anyway?",
-                "Caution: shared by many apps", MessageBoxButton.YesNo, MessageBoxImage.Warning);
-            if (ask != MessageBoxResult.Yes) return;
-        }
-        if (block && FirewallManager.IsCriticalProcess(path))
-        {
-            var ask = ThemedMessageBox.Show(
-                $"{app.Name} is a core Windows process. Blocking it can break networking, " +
-                "updates, or sign-in.\n\nBlock it anyway?",
-                "Caution: system process", MessageBoxButton.YesNo, MessageBoxImage.Warning);
-            if (ask != MessageBoxResult.Yes) return;
-        }
+        if (block && !BlockAnyway(app.Name, path)) return;
 
         // The row shows the result at once and the work follows (0.99.179). The
         // first Block or Allow of a program hashes its file for the rule, which
@@ -7218,6 +7305,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         foreach (var a in _processes.GetNetworkedApps(_lastConns, _lastProcs))
             if (!string.IsNullOrEmpty(a.ExecutablePath)) paths.Add(a.ExecutablePath);
         foreach (var rule in _firewall.GetRules()) paths.Add(rule.ExecutablePath);
+        foreach (var p in _firewall.GetProgramHours()) paths.Add(p.ExecutablePath);
         int blocked = 0, allowed = 0;
         foreach (var p in paths)
         {

@@ -298,6 +298,21 @@ public sealed class AppInfo : System.ComponentModel.INotifyPropertyChanged
     }
     private string _temporaryNote = "";
 
+    /// <summary>It has hours (0.99.263), and is blocked by them now: the button in its row then
+    /// opens them. The note above says until when.</summary>
+    public bool HasHours
+    {
+        get => _hasHours;
+        set { if (_hasHours != value) { _hasHours = value; Changed(nameof(HasHours)); } }
+    }
+    private bool _hasHours;
+    public bool OutsideHours
+    {
+        get => _outsideHours;
+        set { if (_outsideHours != value) { _outsideHours = value; Changed(nameof(OutsideHours)); } }
+    }
+    private bool _outsideHours;
+
     /// <summary>A row that has just appeared, for its fade-in (0.99.241). Set by the
     /// window when the row is added and cleared a moment later.</summary>
     public bool IsNew
@@ -435,6 +450,11 @@ public sealed class CustomRule
     public bool Protected { get; set; }                // user-marked non-removable
     public bool Applied { get; set; }                  // did the WFP filter actually install?
     public List<ulong> FilterIds { get; set; } = new();
+    /// <summary>When the rule exists (0.99.263); null is always. HoursOn and UntilUtc are kept
+    /// up to date by the engine.</summary>
+    public GunWall.Services.RuleHours? Hours { get; set; }
+    public bool HoursOn { get; set; }
+    public DateTime? UntilUtc { get; set; }
 
     public string ActionText => Block ? "Block" : "Allow";
     public string DirectionText => Outbound ? "Outbound" : "Inbound";
@@ -448,7 +468,8 @@ public sealed class CustomRule
             return $"{Protocol} \u2192 {a}, {p}{lp}";
         }
     }
-    public string StatusText => (!Enabled ? "Disabled" : Applied ? "Active" : "Not applied")
+    public string StatusText => (!Enabled ? "Disabled" : Hours != null && !HoursOn ? "Waiting" : Applied ? "Active" : "Not applied")
+        + (Enabled && Hours != null && UntilUtc is { } until && (Applied || !HoursOn) ? $" until {GunWall.Services.RuleHours.At(until)}" : "")
         + (Protected ? " \u00B7 protected" : "");
 }
 

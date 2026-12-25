@@ -425,6 +425,11 @@ public sealed class StoreData
     public List<KnownNetwork> KnownNetworks { get; set; } = new();
     public List<ulong> NetworkFilterIds { get; set; } = new();
 
+    /// <summary>Programs with hours (0.99.263), and the time zone they are kept in while
+    /// Protect settings is on; "" otherwise.</summary>
+    public List<ProgramHours> ProgramHours { get; set; } = new();
+    public string HoursZone { get; set; } = "";
+
     /// <summary>Apps with the reactive "Block P2P / direct connections" scope
     /// enabled (lower-cased executable paths).</summary>
     public List<string> P2pApps { get; set; } = new();

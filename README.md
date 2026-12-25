@@ -73,6 +73,7 @@ connection was allowed or blocked.
 
 - Every application is blocked until you allow it, and the decision is saved as a rule
 - Per-application rules by direction, including temporary and silent rules
+- Hours: a program has the internet only at the days and times you choose; custom rules can have hours too
 - Custom rules on address, port, protocol and direction, applied in your order
 - Blocking by country, continent or network operator (ASN)
 - Per-service rules, so one Windows service can be stopped without affecting others in the same process

@@ -322,6 +322,36 @@ activity.
 - **Allow** and **Block** change the row at once; the rule is applied straight
   after
 
+### Hours
+
+Right-click a program → **Hours…** to give it the internet only at some times:
+
+- **Only at these times** or **Not at these times**, with days and a time from and to. Up to
+  ten lines, so weekends can differ from weekdays
+- A line that ends before it starts runs into the next day: *Fr 22:00 to 02:00* ends on
+  Saturday. The same time twice is a whole day
+- **Always** removes the hours
+
+Outside its hours the program is blocked, as strongly as with **Block**, and its open
+connections are stopped. No popup appears for it. Its own rule is not changed: inside its
+hours it is allowed, blocked or asked about as before. The row says **Blocked**, hovering over
+the status says until when, and its button opens the hours. The filter chip **Hours** lists
+every program that has some.
+
+Five minutes before its hours end a notice appears, if the program is running and allowed.
+
+- Hours apply only while protection is on
+- They follow a program that installs each version in a new folder
+- They are part of profiles and backups. **Remove from list** deletes them
+- The installed version keeps them while the window is closed. The portable version does so
+  only while GunWall is open; after that the state stays as it was
+- With **Protect settings** on, changing or removing hours asks for approval, the first hours
+  of a program do not. The hours then keep the time zone the PC had when Protect settings was
+  turned on, because every Windows user may change the time zone. To use a new one, turn
+  Protect settings off and on again
+- Hours cut the internet of a program. They do not close it, and single websites in a browser
+  cannot have hours of their own
+
 **The coloured dot** beside each name shows signature status — signed, unsigned,
 Windows system, or invalid signature. Colours are configurable under
 *Settings → Appearance - Category colors*. Icon size is under *Settings →
@@ -348,6 +378,8 @@ Your own rules. Each matches on any combination of:
 - **Protocol** — TCP, UDP, or any
 - **Remote address** — an IPv4 address or subnet (e.g. `192.168.1.0/24`), or blank for all
 - **Port** and **local port**
+- **When** — always, or only at some days and times (see [Hours](#hours)). The rule exists only
+  at these times: *Waiting until 16:00*, then *Active until 21:30*
 
 Leave a field blank to match everything. A block always beats an allow (see
 [How GunWall decides](#4-how-gunwall-decides)).
@@ -893,6 +925,9 @@ Work through these in order.
 
 Open **Packet log**, clear the filter box, and reproduce the problem while
 watching. If a row appears marked **Blocked**, the REASON column tells you why.
+
+If the reason starts with **Hours**, the program is outside its hours: right-click it in
+**Applications** → **Hours…**.
 
 If the reason says **"Blocked by something else"**, no rule for that program stopped it.
 Check GunWall's country, network, blocklist and network-scope blocks first. If none of

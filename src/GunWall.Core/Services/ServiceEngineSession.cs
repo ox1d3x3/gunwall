@@ -228,6 +228,7 @@ public sealed class ServiceEngineSession : IEngineSession
         if (_fw != null) sb.AppendLine(_fw.HistoryReport());
         if (_fw != null) sb.AppendLine(_fw.UploadReport());
         if (_fw != null) sb.AppendLine(_fw.NetworkReport());
+        if (_fw != null) sb.AppendLine(_fw.HoursReport());
         sb.AppendLine(_dnsObserver == null
             ? $"Service DNS watching: off (setting {(_fw?.DnsObserveSystemLookups == true ? "on" : "off")})."
             : $"Service DNS watching: {(_dnsObserver.SessionActive ? "active" : "NOT active")}, {_dnsObserver.EventsSeen:N0} events, "
@@ -418,7 +419,7 @@ public sealed class ServiceEngineSession : IEngineSession
             DiagnosticLog.Log($"Service: {n.LogText}");
         // Seen when a window opens next (0.99.261): not the enforcement ones.
         if (_server is { WindowListening: false })
-            foreach (var n in notices.Where(n => n.InCorner)) _fw.HoldNotice(n);
+            foreach (var n in notices.Where(n => n.CanWait)) _fw.HoldNotice(n);
         if (notices.Count > 0) _server?.Push(new Remote.EngineMessage { Kind = "notice", Notices = notices }, droppable: false);
     }
 

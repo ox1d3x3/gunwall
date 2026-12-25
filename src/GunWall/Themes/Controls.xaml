@@ -796,7 +796,7 @@
     <!-- Filter chip (0.99.241): the Applications page's status filters. A pill, quiet
          until chosen; the chosen one takes the brand tint, as a selected nav row does.
          Below FocusRing, which it names (resource-order). -->
-    <Style x:Key="FilterChip" TargetType="RadioButton">
+    <Style x:Key="FilterChip" TargetType="ToggleButton">
         <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
         <Setter Property="FontSize" Value="12" />
@@ -807,7 +807,7 @@
         <Setter Property="UseLayoutRounding" Value="True" />
         <Setter Property="Template">
             <Setter.Value>
-                <ControlTemplate TargetType="RadioButton">
+                <ControlTemplate TargetType="ToggleButton">
                     <Grid>
                         <Border x:Name="frame" CornerRadius="11" BorderThickness="1"
                                 BorderBrush="{DynamicResource BorderBrush}" Background="Transparent" />

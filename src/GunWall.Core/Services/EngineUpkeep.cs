@@ -23,6 +23,11 @@ public interface IUpkeepPolicy
     List<UpkeepNotice> WatchUploads(Dictionary<int, (string Name, string Path)> procs, long nowMs);
     /// <summary>Networks met for the first time (0.99.262).</summary>
     List<UpkeepNotice> WatchNetworks(long nowMs);
+    /// <summary>Programs that lose the internet soon because their hours end (0.99.263).</summary>
+    List<UpkeepNotice> WatchHours(Dictionary<int, (string Name, string Path)> procs, long nowMs);
+    /// <summary>Whether a block for its hours is in force for this program now.</summary>
+    bool HasHoursBlocks { get; }
+    bool IsCutByHours(string exePath);
 }
 
 /// <summary>Something the user should be told. The window shows it as a
@@ -36,6 +41,8 @@ public sealed record UpkeepNotice(string Level, string Title, string Body, strin
 {
     /// <summary>Also comes up in the corner, and waits for the window when none is open.</summary>
     public bool InCorner => Program.Length > 0 || Network.Length > 0;
+    /// <summary>Worth showing when a window opens later; "in 5 minutes" is not (0.99.263).</summary>
+    public bool CanWait => InCorner && Category != "hours";
     /// <summary>For the log, which is part of a diagnostics export: no network names.</summary>
     public string LogText => Network.Length > 0 ? $"New network, public until marked as home ({Network})." : $"{Title} - {Body}";
 }
@@ -137,6 +144,8 @@ public sealed class EngineUpkeep
         EnforceAccessPolicies(conns, procs, notices);
         notices.AddRange(_fw.WatchUploads(procs, nowMs));
         notices.AddRange(_fw.WatchNetworks(nowMs));
+        notices.AddRange(_fw.WatchHours(procs, nowMs));
+        CloseOutsideHours(conns, procs);
         return notices;
     }
 
@@ -432,6 +441,16 @@ public sealed class EngineUpkeep
             }
         }
         catch (Exception ex) { DiagnosticLog.LogException("EnforceAccess", ex); }
+    }
+
+    /// <summary>Windows checks an open connection against a new block at its next packet; the
+    /// ones it lets us close do not wait for that (0.99.263).</summary>
+    private void CloseOutsideHours(List<ConnectionInfo> conns, Dictionary<int, (string Name, string Path)> procs)
+    {
+        if (!_fw.HasHoursBlocks) return;
+        foreach (var c in conns)
+            if (c.State == "Established" && System.Net.IPAddress.TryParse(c.RemoteAddress, out var ip) && !System.Net.IPAddress.IsLoopback(ip)
+                && procs.TryGetValue(c.ProcessId, out var p) && _fw.IsCutByHours(p.Path)) CloseIfTcp(c);
     }
 
     private void CloseIfTcp(ConnectionInfo c)

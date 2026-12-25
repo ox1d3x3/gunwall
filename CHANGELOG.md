@@ -15,6 +15,24 @@ All notable changes to GunWall are recorded here. Format follows
 
 ---
 
+## [0.99.263] — 2026-12-25
+
+### Added
+- **Rules on a schedule** (Applications, right-click a program, *Hours...*). A program has the
+  internet only at the chosen days and times, or not at them; up to ten lines per program, also
+  over midnight. Outside its hours it is blocked and its open connections are stopped; its own
+  rule is not changed. A notice comes 5 minutes before the end while the program runs. The
+  filter chip *Hours* lists these programs, and the Packet log names the reason.
+- Custom rules can have hours as well (Rules, *When*). Such a rule exists only at its times.
+- With *Protect settings* on, changing or removing hours asks for approval, and the hours keep
+  their time zone when the PC's is changed.
+
+### Fixed
+- Adding a custom rule in the installed version always reported that the rule could not be
+  applied, also when it was.
+
+---
+
 ## [0.99.262] — 2026-12-25
 
 ### Added

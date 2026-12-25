@@ -42,6 +42,9 @@ public interface IDetectionPolicy
     /// <summary>A program with no rule inside an allowed folder: given an allow rule,
     /// true, and not asked about (0.99.241).</summary>
     bool AdoptFolderAllowed(string exePath);
+    /// <summary>Outside its hours (0.99.263): blocked, so there is nothing to ask. A new
+    /// version takes over the hours of the one before here.</summary>
+    bool OutsideHours(string exePath);
 }
 
 /// <summary>An undecided application to ask the user about.</summary>
@@ -264,6 +267,7 @@ public sealed class ConnectionDetector
         // on - monitoring mode observes silently.
         if (_fw.IsBlocked(appPath) || _fw.IsAllowed(appPath) || _fw.IsSilent(appPath)) return r;
         if (!_fw.StrictMode) return r;
+        if (_fw.OutsideHours(appPath)) return r;
         // An allowed folder answers before any popup, and with popups off (0.99.241).
         if (AdoptFolder(r, appName, appPath)) return r;
         if (!_fw.AlertsEnabled) return r;
@@ -328,6 +332,7 @@ public sealed class ConnectionDetector
             if (strict)
             {
                 decided[proc.Path] = true;   // one answer covers its other connections
+                if (_fw.OutsideHours(proc.Path)) continue;
                 if (AdoptFolder(r, proc.Name, proc.Path)) continue;
                 if (!alerts) continue;
                 // Zero Trust: already blocked by default-deny; ask once per session.
