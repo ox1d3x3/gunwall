@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 
 namespace GunWall.Services;
 
@@ -31,6 +32,41 @@ public static class StartupService
         }
         catch { return false; }
     }
+
+    /// <summary>The task starts GunWall with administrator rights and without asking, so whoever
+    /// can replace the program gets those rights at the next sign-in. It is only for a copy in
+    /// Program Files that nobody but an administrator can change (0.99.269).</summary>
+    public static bool MayUseTask(string? exe)
+    {
+        if (string.IsNullOrEmpty(exe)) return false;
+        try
+        {
+            string programs = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            return programs.Length > 0 && Path.GetFullPath(exe).StartsWith(programs + "\\", StringComparison.OrdinalIgnoreCase)
+                && Elevation.OnlyAdminsCanChange(exe);
+        }
+        catch { return false; }
+    }
+
+    /// <summary>Removes the task an earlier version made for a copy that may not have one. True
+    /// when it was there and is gone. The program is read from the task itself: it may belong to
+    /// another copy than this one.</summary>
+    public static bool RemoveUnsafeTask()
+    {
+        try
+        {
+            string file = Path.Combine(Environment.SystemDirectory, "Tasks", TaskName);
+            if (!File.Exists(file) || MayUseTask(ProgramOf(File.ReadAllText(file)))) return false;
+            bool gone = Remove();
+            DiagnosticLog.Log($"Startup: the sign-in task {(gone ? "was removed" : "could NOT be removed")} - other programs can change the copy of GunWall it starts as administrator.");
+            return gone;
+        }
+        catch (Exception ex) { DiagnosticLog.LogException("RemoveUnsafeTask", ex); return false; }
+    }
+
+    /// <summary>The program a task starts, from its XML; "" when there is none.</summary>
+    internal static string ProgramOf(string xml) =>
+        System.Xml.Linq.XDocument.Parse(xml).Descendants().FirstOrDefault(x => x.Name.LocalName == "Command")?.Value.Trim().Trim('"') ?? "";
 
     // ---- the Run key (stage 4c, 0.99.229) ----
     // The installed window opens without administrator rights, so this user's Run

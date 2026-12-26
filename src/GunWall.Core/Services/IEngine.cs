@@ -88,6 +88,13 @@ public interface IEngine
     [EngineAccess(Access.Tighten)] void TightenUploadAlertMB(int mb);
     /// <summary>Upload alerts raised while no window was open, handed over once.</summary>
     [EngineAccess(Access.Preference)] List<UpkeepNotice> TakeHeldNotices();
+    // "Site blocked" notices (0.99.267).
+    [EngineAccess(Access.Read)] bool SiteNoticesOn { get; }
+    /// <summary>Why they cannot work now, or "".</summary>
+    [EngineAccess(Access.Read)] string SiteNoticeProblem { get; }
+    [EngineAccess(Access.Preference)] void SetSiteNotices(bool on);
+    /// <summary>Takes a site out of the list that blocks it, or puts it back.</summary>
+    [EngineAccess(Access.TightenIfFalse)] void SetSiteAllowed(string list, string entry, bool allowed);
     // Home and public networks (0.99.262).
     [EngineAccess(Access.Read)] bool NetworkModesEnabled { get; }
     [EngineAccess(Access.TightenIfTrue)] void SetNetworkModes(bool on);
@@ -310,8 +317,8 @@ public interface IEngine
     [EngineAccess(Access.Read)] bool UpdateCheckDue();
     [EngineAccess(Access.Read)] string UpdateFolder { get; }
     [EngineAccess(Access.Read)] string UpgradedFrom { get; }
-    [EngineAccess(Access.Read)] List<Wfp.WfpEngine.LayerProbe> VerifyKernelLayers();
-    [EngineAccess(Access.Read)] bool VerifyRecoveryPath(out string detail);
+    [EngineAccess(Access.Preference)] List<Wfp.WfpEngine.LayerProbe> VerifyKernelLayers();   // adds filters and removes them: not for every program (0.99.268)
+    [EngineAccess(Access.Preference)] bool VerifyRecoveryPath(out string detail);
     [EngineAccess(Access.Local)] string VirusTotalApiKey { get; }
     [EngineAccess(Access.Read)] FirewallManager.VtKeyState VirusTotalKeyState { get; }
     [EngineAccess(Access.Read)] int VtCacheCount { get; }

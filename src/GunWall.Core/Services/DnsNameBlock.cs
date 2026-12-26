@@ -171,9 +171,14 @@ public static class DnsNameBlock
         return s.Length <= 300 ? s : s[..300] + "...";
     }
 
+    /// <summary>PowerShell looks for a command's module in the user's Documents first, where any
+    /// program can put one. A window that runs the firewall itself starts this as administrator,
+    /// so only Windows' own modules are searched (0.99.268).</summary>
+    public const string OnlyWindowsModules = "$env:PSModulePath=$PSHOME+'\\Modules'; ";
+
     /// <summary>Windows PowerShell by its full path (never from PATH), one command,
     /// no profile, no window.</summary>
-    private static (int Code, string Output) RunPowerShell(string command, int timeoutMs)
+    internal static (int Code, string Output) RunPowerShell(string command, int timeoutMs)
     {
         if (!OperatingSystem.IsWindows()) return (-1, "not Windows");
         string exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),
@@ -188,7 +193,7 @@ public static class DnsNameBlock
         psi.ArgumentList.Add("-NoProfile");
         psi.ArgumentList.Add("-NonInteractive");
         psi.ArgumentList.Add("-Command");
-        psi.ArgumentList.Add(command);
+        psi.ArgumentList.Add(OnlyWindowsModules + command);
         using var p = Process.Start(psi);
         if (p == null) return (-1, "PowerShell did not start");
         var err = p.StandardError.ReadToEndAsync();

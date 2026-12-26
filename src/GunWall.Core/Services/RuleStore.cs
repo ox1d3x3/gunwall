@@ -419,6 +419,9 @@ public sealed class StoreData
     /// <summary>Upload alerts (0.99.261): the limit in MB per hour, 0 while they are off.</summary>
     public int UploadAlertMB { get; set; }
 
+    /// <summary>A notice when a list blocks a site (0.99.267). Off by default.</summary>
+    public bool SiteNoticesOn { get; set; }
+
     /// <summary>Home and public networks (0.99.262): on or off, the networks met so far, and
     /// the filters of the public ones. No number that is not a filter id may be a ulong here.</summary>
     public bool NetworkModesEnabled { get; set; }

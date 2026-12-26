@@ -143,10 +143,10 @@ public sealed class EtwByteMeterService : IDisposable, IByteMeter
             }
 
             // ProcessTrace blocks until the session stops; give it its own thread.
+            SessionActive = true;   // before the thread, which clears it when the session ends
             _thread = new Thread(ProcessLoop) { IsBackground = true, Name = "GunWall-ETW" };
             _thread.Start();
 
-            SessionActive = true;
             LastError = "";
             DiagnosticLog.Log("ETW meter: session started, provider enabled (kernel-network, IPv4+IPv6)");
             return true;

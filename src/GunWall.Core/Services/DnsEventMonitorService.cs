@@ -44,7 +44,13 @@ public sealed class DnsEventMonitorService : IDisposable
     private static string SessionName => ServiceInstance ? "GunWallDnsObserverService" : "GunWallDnsObserver";
     private const ushort EventQueryCompleted = 3008;
 
-    public bool SessionActive { get; private set; }
+    /// <summary>Whether a watch runs in this process (0.99.267).</summary>
+    public static bool Watching { get; private set; }
+    private bool _active;
+    public bool SessionActive { get => _active; private set => Watching = _active = value; }
+    /// <summary>The watch ended by itself: another program stopped its session. It is started
+    /// again; before 0.99.268 it went on reading as active and saw nothing more.</summary>
+    public bool Ended { get; private set; }
     public string LastError { get; private set; } = "";
 
     private long _eventsTotal, _parseFailures, _answersRecorded;
@@ -143,17 +149,18 @@ public sealed class DnsEventMonitorService : IDisposable
     /// Reads event 3008's payload. Returns false rather than throwing on any
     /// shortfall, so a malformed or unexpected payload is counted, not fatal.
     /// </summary>
-    public static bool TryReadQueryEvent(byte[] payload, out string name, out string results)
+    public static bool TryReadQueryEvent(byte[] payload, out string name, out uint status, out string results)
     {
-        name = ""; results = "";
+        name = ""; results = ""; status = 0;
         if (payload == null || payload.Length < 4) return false;
 
         int pos = 0;
         if (!TryReadUtf16(payload, ref pos, out name)) return false;
         pos += 4;   // QueryType
         pos += 8;   // QueryOptions
-        pos += 4;   // QueryStatus
-        if (pos > payload.Length) return false;
+        if (pos + 4 > payload.Length) return false;
+        status = BitConverter.ToUInt32(payload, pos);
+        pos += 4;
         // A query that returned nothing has an empty results string; that is a
         // valid event, just not a useful one.
         if (pos == payload.Length) return true;
@@ -231,6 +238,8 @@ public sealed class DnsEventMonitorService : IDisposable
     public bool Start()
     {
         if (SessionActive) return true;
+        Ended = false;
+        Stop();   // what is left of a session that ended by itself
 
         if (HeadlessRecovery)
         {
@@ -302,6 +311,7 @@ public sealed class DnsEventMonitorService : IDisposable
                 return false;
             }
 
+            SessionActive = true;         // before the thread, which clears it when the session ends
             _pump = new Thread(Pump) { IsBackground = true, Name = "GunWall DNS observer" };
             _pump.Start();
 
@@ -313,7 +323,6 @@ public sealed class DnsEventMonitorService : IDisposable
                 catch { }
             });
 
-            SessionActive = true;
             LastError = "";
             DiagnosticLog.Log("DNS observer: watching Microsoft-Windows-DNS-Client (passive; nothing is intercepted).");
             return true;
@@ -330,7 +339,7 @@ public sealed class DnsEventMonitorService : IDisposable
 
     public void Stop()
     {
-        if (!SessionActive) return;
+        if (!SessionActive && _propsBuffer == IntPtr.Zero) return;
         SessionActive = false;
         ClearMarker();
         try { StopSessionByName(); } catch { }      // makes ProcessTrace drain and return
@@ -350,6 +359,11 @@ public sealed class DnsEventMonitorService : IDisposable
             ulong h = _traceHandle;
             uint r = ProcessTrace(new[] { h }, 1, IntPtr.Zero, IntPtr.Zero);
             if (r != 0) DiagnosticLog.Log($"DNS observer: ProcessTrace returned 0x{r:X8}");
+            if (!SessionActive) return;   // stopped by GunWall
+            SessionActive = false;
+            LastError = $"session ended unexpectedly (0x{r:X8})";
+            DiagnosticLog.Log("DNS observer: something else ended its session. Starting it again.");
+            Ended = true;
         }
         catch (Exception ex) { DiagnosticLog.LogException("DnsEventMonitor.Pump", ex); }
     }
@@ -367,7 +381,7 @@ public sealed class DnsEventMonitorService : IDisposable
             var payload = new byte[rec.UserDataLength];
             Marshal.Copy(rec.UserData, payload, 0, rec.UserDataLength);
 
-            if (!TryReadQueryEvent(payload, out string name, out string results))
+            if (!TryReadQueryEvent(payload, out string name, out uint status, out string results))
             {
                 Interlocked.Increment(ref _parseFailures);
                 return;
@@ -376,11 +390,12 @@ public sealed class DnsEventMonitorService : IDisposable
             if (!_firstEventLogged)
             {
                 _firstEventLogged = true;
-                DiagnosticLog.Log($"DNS observer: first event parsed (name '{name}').");
+                DiagnosticLog.Log($"DNS observer: first event parsed.");
             }
 
-            if (results.Length == 0) return;          // a lookup that found nothing
             var (v4, v6) = AddressesFrom(ParseQueryResults(results));
+            // Not GunWall's own: it looks a blocked name up to see whether the block holds.
+            if (rec.ProcessId != Environment.ProcessId) BlockedLookups.Saw(name, status, v4, v6);
             if (v4.Count == 0 && v6.Count == 0) return;
 
             DnsObservations.Record(name, v4, v6, DnsObservations.Source.SystemObserver);
@@ -456,6 +471,7 @@ public sealed class DnsEventMonitorService : IDisposable
     [StructLayout(LayoutKind.Explicit)]
     private struct EVENT_RECORD
     {
+        [FieldOffset(12)] public uint ProcessId;      // EVENT_HEADER.ProcessId (evntcons.h): who asked
         [FieldOffset(24)] public Guid ProviderId;
         [FieldOffset(40)] public ushort EventId;      // EVENT_DESCRIPTOR.Id
         [FieldOffset(86)] public ushort UserDataLength;

@@ -7,7 +7,7 @@
 
 </div>
 
-# GunWall 0.99.265 — public beta
+# GunWall 0.99.269 — public beta
 
 A zero-trust application firewall for Windows 11, built on the Windows Filtering
 Platform. Free, MIT-licensed, no telemetry.
@@ -16,8 +16,8 @@ Platform. Free, MIT-licensed, no telemetry.
 
 | File | Use |
 |---|---|
-| `GunWall-0.99.265-setup.exe` | **Recommended.** Installs, upgrades in place keeping your rules, and its uninstaller removes every GunWall filter before deleting anything |
-| `GunWall-0.99.265-setup.exe.sig` | Signature for GunWall's own updater. You do not need it |
+| `GunWall-0.99.269-setup.exe` | **Recommended.** Installs, upgrades in place keeping your rules, and its uninstaller removes every GunWall filter before deleting anything |
+| `GunWall-0.99.269-setup.exe.sig` | Signature for GunWall's own updater. You do not need it |
 | `GunWall.exe` | Portable. Create `portable.txt` beside it to keep the data next to the executable |
 
 Each release lists the SHA-256 of every file. Check yours with
@@ -31,7 +31,7 @@ this version first writes to them it saves the profile as
 saved by an earlier version is encrypted on first start; an older build started
 afterwards cannot read it and needs the key entered again.
 
-## New in 0.99.235 to 0.99.265
+## New in 0.99.235 to 0.99.269
 
 - A live **Traffic map**: countries shaded by the data exchanged with them, a line to
   each busy country with download and upload streaks moving along it, and a hover
@@ -56,6 +56,8 @@ afterwards cannot read it and needs the key entered again.
 - **Upload alerts**: a notice when a program sends far more to the internet than it normally
   does, also while the window is closed. Off until you switch it on in Settings; quiet for the
   first 7 days while it learns.
+- **Site blocked**: a notice that names the site and the list when one of GunWall's lists is why a
+  page does not open, with a button to allow it. Off until you switch it on in Settings.
 - **Home and public networks**: on a network that is not your home, nobody else on it can
   connect to this PC, and file sharing and device search are off. GunWall asks once per
   network. Off until you turn it on, on the Security page.
@@ -207,7 +209,8 @@ afterwards cannot read it and needs the key entered again.
 
 - The portable version has no background service, so its filters are not enforced
   from boot until GunWall starts; turn on **Run GunWall when Windows starts**
-  (Settings → Preferences), or use the installer.
+  (Settings → Preferences), or use the installer. That option needs the copy to be in a folder
+  inside `C:\Program Files`; a start set up earlier for another folder is removed.
 - Releases have no Windows code-signing certificate, so SmartScreen warns about a download.
   The published checksums are the integrity check for a first download; updates from inside
   GunWall are checked against the project's own key.

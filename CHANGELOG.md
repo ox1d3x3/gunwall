@@ -15,6 +15,64 @@ All notable changes to GunWall are recorded here. Format follows
 
 ---
 
+## [0.99.269] — 2026-12-26
+
+### Security
+- **Run GunWall when Windows starts** is offered to a portable copy only when it is in a folder
+  inside `C:\Program Files`, and only administrators can change it. Such a copy starts with
+  administrator rights without asking, so anywhere else a program could replace `GunWall.exe` and
+  get those rights. A start set up earlier for another folder is removed, with a notice. The
+  installed version works as before.
+
+---
+
+## [0.99.268] — 2026-12-26
+
+### Security
+- A program that opened connections to the background service could use up all of them, so the
+  GunWall window could not connect. Half are now kept for the window.
+- Such a program also counted as an open window, and the background service then did not keep its
+  questions about new programs. Only GunWall's own window counts now.
+- The live list of connections, and the self-test that adds temporary filters, are only for
+  GunWall's own window.
+- When GunWall runs without its background service, the PowerShell it starts as administrator (for a
+  custom blocklist the hosts file refuses) loads Windows' own modules only. Before, a module in
+  the user's Documents folder came first.
+- A program that is refused again and again can no longer push everything else out of the log.
+
+### Fixed
+- When another program ended GunWall's DNS watch, it went on showing as active and saw nothing
+  more. It is started again.
+- The first name looked up after the start is no longer written to the log.
+
+---
+
+## [0.99.267] — 2026-12-26
+
+### Added
+- **Site blocked** notice: when a page or a program does not work because one of GunWall's lists
+  blocks its site, a notice names the site and the list, with **Allow site** and then **Undo**.
+  Once per site per day. Off by default: Settings, *Tell me when a list blocks a site*.
+- **Allow site** on the Alerts page, also for *Blocked domain reached* from the DNS blocklist.
+
+### Changed
+- A site allowed this way stays allowed when the list is downloaded again or its file changes.
+
+---
+
+## [0.99.266] — 2026-12-26
+
+### Fixed
+- Importing a profile, loading a saved one or restoring a backup takes effect at once while
+  protection is on. Until now the profile before stayed in force, for up to 30 seconds and then
+  reported as tampering, or until the next restart when the tamper watch was off.
+- The blocklists of an imported profile are applied as well, not only shown as on.
+- A timed block of the profile before no longer lifts a lasting block of the new one.
+- When Windows refuses the filters of a profile, nothing is changed and GunWall says so.
+- The window shows the new profile everywhere after loading one or restoring a backup.
+
+---
+
 ## [0.99.265] — 2026-12-26
 
 ### Changed

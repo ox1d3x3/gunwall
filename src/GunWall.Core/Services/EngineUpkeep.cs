@@ -26,6 +26,8 @@ public interface IUpkeepPolicy
     List<UpkeepNotice> WatchNetworks(long nowMs);
     /// <summary>Programs that lose the internet soon because their hours end (0.99.263).</summary>
     List<UpkeepNotice> WatchHours(Dictionary<int, (string Name, string Path)> procs, long nowMs);
+    /// <summary>Sites a list blocks, asked for in the last second (0.99.267).</summary>
+    List<UpkeepNotice> WatchSites(long nowMs);
     /// <summary>Whether a block for its hours is in force for this program now.</summary>
     bool HasHoursBlocks { get; }
     bool IsCutByHours(string exePath);
@@ -36,16 +38,21 @@ public interface IUpkeepPolicy
 /// <param name="Program">The program to show, for a notice that also comes up in the corner
 /// (0.99.261); "" for one that is only listed on Alerts.</param>
 /// <param name="Network">The new network it is about (0.99.262), or "".</param>
+/// <param name="Site">The site a list blocks (0.99.267); its button lets it through.</param>
+/// <param name="Corner">Whether a notice about a site also comes up in the corner.</param>
 /// <param name="Utc">When it happened, for a notice that may reach the window later.</param>
 public sealed record UpkeepNotice(string Level, string Title, string Body, string Category = "security",
-                                  string Program = "", DateTime? Utc = null, string Network = "")
+                                  string Program = "", DateTime? Utc = null, string Network = "",
+                                  SiteBlock? Site = null, bool Corner = false)
 {
     /// <summary>Also comes up in the corner, and waits for the window when none is open.</summary>
-    public bool InCorner => Program.Length > 0 || Network.Length > 0;
+    public bool InCorner => Program.Length > 0 || Network.Length > 0 || Corner;
     /// <summary>Worth showing when a window opens later; "in 5 minutes" is not (0.99.263).</summary>
-    public bool CanWait => InCorner && Category != "hours";
-    /// <summary>For the log, which is part of a diagnostics export: no network names.</summary>
-    public string LogText => Network.Length > 0 ? $"New network, public until marked as home ({Network})." : $"{Title} - {Body}";
+    public bool CanWait => InCorner && Category != "hours" && Site == null;
+    /// <summary>For the log, which is part of a diagnostics export: no network names, and no
+    /// sites somebody opened.</summary>
+    public string LogText => Site is { List: not SiteBlock.Dns } ? $"A site was blocked by a list ({Site.List})."
+        : Network.Length > 0 ? $"New network, public until marked as home ({Network})." : $"{Title} - {Body}";
 }
 
 /// <summary>
@@ -150,6 +157,7 @@ public sealed class EngineUpkeep
         notices.AddRange(_fw.WatchUploads(procs, nowMs));
         notices.AddRange(_fw.WatchNetworks(nowMs));
         notices.AddRange(_fw.WatchHours(procs, nowMs));
+        notices.AddRange(_fw.WatchSites(nowMs));
         CloseOutsideHours(conns, procs);
         return notices;
     }
@@ -324,7 +332,7 @@ public sealed class EngineUpkeep
                         notices.Add(new UpkeepNotice("warn", $"Blocked domain reached: {domain}",
                             $"{c.ProcessName} was blocked from reaching {remote}, which belongs "
                             + $"to {domain} on your DNS blocklist. Only {c.ProcessName} is "
-                            + "affected - nothing else on this PC is cut off."));
+                            + "affected - nothing else on this PC is cut off.", Site: new SiteBlock(domain, SiteBlock.Dns, domain)));
                         continue;
                     }
                     // Fall through to the global path only if the app-scoped filter
@@ -350,7 +358,7 @@ public sealed class EngineUpkeep
                     CloseIfTcp(c);
                     notices.Add(new UpkeepNotice("warn", $"Blocked domain reached: {domain}",
                         $"{remote} belongs to {domain}, which is on your DNS blocklist. "
-                        + "Connections to it are now blocked."));
+                        + "Connections to it are now blocked.", Site: new SiteBlock(domain, SiteBlock.Dns, domain)));
                 }
             }
         }

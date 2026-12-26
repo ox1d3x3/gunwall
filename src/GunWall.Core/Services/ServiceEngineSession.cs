@@ -279,6 +279,7 @@ public sealed class ServiceEngineSession : IEngineSession
                 if (!_dnsObserver.Start()) DiagnosticLog.Log($"Service: DNS observer could not start ({_dnsObserver.LastError}).");
             }
             else if (!want && _dnsObserver != null) { _dnsObserver.Stop(); _dnsObserver = null; }
+            else if (_dnsObserver?.Ended == true) _dnsObserver.Start();   // stopped by something else (0.99.268)
 
             // Kernel event detection switched in Settings (0.99.216). The window's
             // "restart GunWall" does not restart the service, so it follows here;
@@ -374,7 +375,7 @@ public sealed class ServiceEngineSession : IEngineSession
             DiagnosticLog.Log($"Service: {n.Title} - {n.Body}");
         if (r.Prompts.Count == 0) return;
         // A connected window was just sent them; the queue is for when none is.
-        if (_server != null && _server.SessionCount > 0) return;
+        if (_server?.WindowConnected == true) return;
         try
         {
             int added = PendingPrompts.Add(_pendingPath, r.Prompts);
@@ -414,13 +415,17 @@ public sealed class ServiceEngineSession : IEngineSession
         }
 
         // Logged, and shown by a connected window as a notification.
+        _fw.WindowOpen = _server?.WindowListening == true;
         var notices = _upkeep.Tick(conns, procs);
         foreach (var n in notices)
             DiagnosticLog.Log($"Service: {n.LogText}");
         // Seen when a window opens next (0.99.261): not the enforcement ones.
         if (_server is { WindowListening: false })
             foreach (var n in notices.Where(n => n.CanWait)) _fw.HoldNotice(n);
-        if (notices.Count > 0) _server?.Push(new Remote.EngineMessage { Kind = "notice", Notices = notices }, droppable: false);
+        // Sites somebody opened go to the GunWall window at this PC's screen, not to every
+        // program the pipe answers (0.99.267).
+        foreach (var part in notices.GroupBy(n => n.Site != null))
+            _server?.Push(new Remote.EngineMessage { Kind = "notice", Notices = part.ToList() }, droppable: false, onlyWindow: part.Key);
     }
 
     public void Dispose()

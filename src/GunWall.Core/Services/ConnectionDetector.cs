@@ -101,6 +101,9 @@ public sealed class DetectionResult
 /// </summary>
 public sealed class ConnectionDetector
 {
+    /// <summary>The kernel dropped it and no rule ExplainVerdict knows says why.</summary>
+    public const string BlockedElsewhere = "Blocked by something else - another GunWall block or other software";
+
     private readonly IDetectionPolicy _fw;
     private readonly string _self;
     private readonly string? _system32;
@@ -240,7 +243,7 @@ public sealed class ConnectionDetector
         if (dropped == true && !blocked)
         {
             blocked = true;
-            reason = "Blocked by something else - another GunWall block or other software";
+            reason = BlockedElsewhere;
         }
         else if (dropped == false && blocked)
         {

@@ -254,6 +254,7 @@ public sealed class DetectionHost : IDisposable
                 int port = direction == "Out" ? e.RemotePort : e.LocalPort;
                 _tally.Add(DateTime.Now, e.Dropped, p, e.RemoteAddress, port);
                 _fw.RecordHistory(p, e.RemoteAddress, port);
+                if (p.Reason == ConnectionDetector.BlockedElsewhere) BlockedLookups.SawDrop(e.RemoteAddress ?? "");
             }
             Detected?.Invoke(result, "kernel events");
         }, null);

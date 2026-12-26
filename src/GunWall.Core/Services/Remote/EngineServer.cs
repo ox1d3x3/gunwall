@@ -80,6 +80,11 @@ public sealed class EngineServer : IDisposable
     /// <summary>Connections open now (the bench).</summary>
     public int SessionCount { get { lock (_gate) return _sessions.Count; } }
 
+    /// <summary>A GunWall window at this PC's screen is connected, so it can be asked. Another
+    /// program holding the pipe open is not one: until 0.99.268 it kept the service from
+    /// queuing its questions, and nobody was asked about a new program.</summary>
+    public bool WindowConnected { get { lock (_gate) return _sessions.Any(s => s.Open && s.Caller is { Verified: true, InConsoleSession: true }); } }
+
     /// <summary>A GunWall window shows what is pushed (0.99.261): it is the installed one at
     /// this PC's screen, and it has asked for the notices it missed. Another program on the
     /// pipe, or a window still starting, would swallow a notice that is said only once.</summary>
@@ -103,16 +108,20 @@ public sealed class EngineServer : IDisposable
                 pipe.WaitForConnectionAsync(_cts.Token).GetAwaiter().GetResult();
                 _listening = null;
                 if (_stopping) { pipe.Dispose(); return; }
+                var caller = _identify(ClientProcessId(pipe));
                 lock (_gate)
                 {
-                    if (_sessions.Count >= MaxSessions)
+                    // Half of them are kept for GunWall's own window: any program of the
+                    // signed-in user could take them all and lock it out (0.99.268).
+                    if (_sessions.Count >= MaxSessions
+                        || !caller.Verified && _sessions.Count(s => !s.Caller.Verified) >= MaxSessions / 2)
                     {
-                        DiagnosticLog.Log($"Engine pipe: refused a connection - {MaxSessions} already open.");
+                        LogRefusal($"Engine pipe: refused a connection from process {caller.ProcessId} - {_sessions.Count} already open.");
                         pipe.Dispose();
                         pipe = null;
                         continue;
                     }
-                    var s = new Session(this, pipe, _identify(ClientProcessId(pipe)));
+                    var s = new Session(this, pipe, caller);
                     _sessions.Add(s);
                     s.Begin();
                 }
@@ -126,6 +135,24 @@ public sealed class EngineServer : IDisposable
                 Thread.Sleep(500);
             }
         }
+    }
+
+    private readonly object _refusalLock = new();
+    private long _refusalsSinceMs;
+    private int _refusals;
+
+    /// <summary>At most 20 in 10 minutes: a program that is refused in a loop would push
+    /// everything else out of the log (0.99.268).</summary>
+    private void LogRefusal(string text)
+    {
+        lock (_refusalLock)
+        {
+            long now = Environment.TickCount64;
+            if (now - _refusalsSinceMs >= 600_000) { _refusalsSinceMs = now; _refusals = 0; }
+            if (++_refusals > 20) return;
+            if (_refusals == 20) text += " More of these are not logged for 10 minutes.";
+        }
+        DiagnosticLog.Log(text);
     }
 
     /// <summary>Queues the current state for every connected window. Safe to call
@@ -143,17 +170,19 @@ public sealed class EngineServer : IDisposable
             if (s.Open) s.Queue(new EngineMessage { Kind = "state", State = state, StateSeq = seq });
     }
 
-    /// <summary>Sends a message to every connected window without waiting. A
+    /// <summary>Sends a message to every connected GunWall window without waiting: the live
+    /// connections of this PC are not for any program that opens the pipe (0.99.268). A
     /// droppable one (packet-log rows) is skipped for a window that has fallen
     /// behind; anything else counts toward dropping that window.</summary>
-    public void Push(EngineMessage m, bool droppable)
+    /// <param name="onlyWindow">Only to the window that counts for <see cref="WindowListening"/>.</param>
+    public void Push(EngineMessage m, bool droppable, bool onlyWindow = false)
     {
         Session[] all;
         lock (_gate) all = _sessions.ToArray();
         // Only to windows past the handshake (0.99.226): a push queued before the hello
         // reply reached the window first and it read the handshake as refused - at
         // boot, when the service pushes the most, the window then ran the engine itself.
-        foreach (var s in all) if (s.Open) s.Queue(m, droppable);
+        foreach (var s in all) if (s.Open && s.Caller.Verified && (!onlyWindow || s.Listening)) s.Queue(m, droppable);
     }
 
     /// <summary>On the engine context; directly when already on it (PushState from
@@ -231,7 +260,7 @@ public sealed class EngineServer : IDisposable
                         : $"{m.Name} loosens protection - Protect settings is on, so it needs an administrator unlock";
                     return reply;
                 case CallVerdict.Denied:
-                    DiagnosticLog.Log($"Engine pipe: refused {m.Name} from process {caller.ProcessId} "
+                    LogRefusal($"Engine pipe: refused {m.Name} from process {caller.ProcessId} "
                                     + $"({(caller.Verified ? "GunWall.exe" : "not the installed GunWall.exe")}, "
                                     + $"{(caller.InConsoleSession ? "console session" : "not the console session")}).");
                     return Deny(reply, $"{m.Name}: only the installed GunWall window at this PC's screen may {(access == Access.Private ? "read the history" : "change settings")}");
@@ -335,6 +364,7 @@ public sealed class EngineServer : IDisposable
         private readonly EngineServer _server;
         private readonly NamedPipeServerStream _pipe;
         private readonly EngineCaller _caller;
+        public EngineCaller Caller => _caller;
         private readonly BlockingCollection<EngineMessage> _out = new();
         private int _closed;
         private volatile bool _greeted;

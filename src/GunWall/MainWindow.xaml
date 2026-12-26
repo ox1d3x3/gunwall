@@ -2323,6 +2323,18 @@
                                                             </Style>
                                                         </Button.Style>
                                                     </Button>
+                                                    <Button DockPanel.Dock="Right" Content="Allow site" Tag="{Binding Site}" Click="AlertAllowSite_Click"
+                                                            MinHeight="0" Padding="8,2" FontSize="12" Margin="8,0,0,0">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button" BasedOn="{StaticResource ActionButton}">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Site}" Value="{x:Null}">
+                                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
+                                                    </Button>
                                                     <TextBlock Style="{x:Null}" Text="{Binding Detail}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}" />
                                                 </DockPanel>
                                             </DataTemplate>
@@ -3460,6 +3472,14 @@
                             </StackPanel>
                             <TextBlock x:Name="UploadAlertStatus" FontSize="11" TextWrapping="Wrap" Margin="24,0,0,8"
                                        Foreground="{DynamicResource TextSecondary}" Visibility="Collapsed" />
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <CheckBox x:Name="SiteNoticeCheck" Content="Tell me when a list blocks a site"
+                                          Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"
+                                          Checked="Pref_Changed" Unchecked="Pref_Changed" />
+                                <gw:InfoTip Text="Names the site and the list when a page or program does not work because of one of your lists, with a button that lets the site through on this PC. Once per site per day. The telemetry list and the DNS blocklist are shown on Alerts only. A browser that uses its own secure DNS does not ask Windows, so its sites are not seen. The names are not saved." />
+                            </StackPanel>
+                            <TextBlock x:Name="SiteNoticeStatus" FontSize="11" TextWrapping="Wrap" Margin="24,0,0,8"
+                                       Foreground="{DynamicResource WarnText}" Visibility="Collapsed" />
                             <CheckBox x:Name="TraySingleClickCheck" Content="Open GunWall with a single tray click (double-click always works)"
                                       Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"
                                       Checked="Pref_Changed" Unchecked="Pref_Changed" />
@@ -3497,9 +3517,12 @@
                                 </ComboBox>
                                 <gw:InfoTip Text="Size of the program icons in the Applications list. Medium is the size it has always been; Large makes icons easier to tell apart, Small fits more rows on screen." />
                             </StackPanel>
-                            <CheckBox x:Name="RunAtStartupCheck" Content="Run GunWall when Windows starts"
-                                      Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"
-                                      Checked="Pref_Changed" Unchecked="Pref_Changed" />
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <CheckBox x:Name="RunAtStartupCheck" Content="Run GunWall when Windows starts"
+                                          Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"
+                                          Checked="Pref_Changed" Unchecked="Pref_Changed" />
+                                <gw:InfoTip Text="Opens GunWall when you sign in. A portable copy can do this only from a folder inside C:\Program Files. It starts with administrator rights and without asking, so in Downloads or on the Desktop any program could replace GunWall.exe and get those rights. To use it: make a folder there, copy GunWall.exe into it (copy, do not move: a moved file can still be changed by other programs) and open that copy. The installed version is always in such a folder." />
+                            </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
                                 <CheckBox x:Name="BackgroundServiceCheck" Content="Keep protection running when GunWall is closed (background service)"
                                           Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"

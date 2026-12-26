@@ -667,6 +667,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
             try { if (System.IO.File.Exists(copy)) System.IO.File.Delete(copy); } catch { }
             _data.CustomBlocklistPath = "";
             _data.CustomBlocklistImportedUtc = null;
+            lock (_dataLock) _data.BlocklistExclusions.Remove(SiteBlock.Custom);
         }
         else
         {
@@ -706,6 +707,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
     {
         _customDomains.Clear();
         string copy = CustomListCopyPath;
+        var except = BlocklistExclusions(SiteBlock.Custom);   // allowed from a notice (0.99.267)
         try
         {
             string legacy = _data.CustomBlocklistPath ?? "";
@@ -721,7 +723,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
                 foreach (var raw in System.IO.File.ReadAllLines(copy))
                 {
                     string d = CleanDomainLine(raw);
-                    if (IsPlainDomain(d)) _customDomains.Add(d);   // it goes into the hosts file
+                    if (IsPlainDomain(d) && !except.Contains(d)) _customDomains.Add(d);   // it goes into the hosts file
                 }
         }
         catch (Exception ex) { DiagnosticLog.LogException("ReloadCustomList", ex); }
@@ -4606,6 +4608,105 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         return list;
     }
 
+    // ------------------------------------------- "site blocked" notices (0.99.267)
+    private readonly SiteNotices _sites = new();
+    /// <summary>The lists as sets for <see cref="FindSiteBlock"/>, for a minute: made anew for each
+    /// name, a page with 200 blocked names would hold the engine thread for a second.</summary>
+    private readonly Dictionary<string, HashSet<string>> _listed = new();
+    private long _listedMs;
+    /// <summary>Whether somebody can see a notice now; the background service sets it. A site is
+    /// said once a day, so it must not be said to nobody.</summary>
+    public bool WindowOpen { get; set; } = true;
+
+    public bool SiteNoticesOn => _data.SiteNoticesOn;
+
+    public string SiteNoticeProblem => !_data.SiteNoticesOn || DnsEventMonitorService.Watching ? ""
+        : "Not working now: turn on \"Watch system DNS lookups\" on the DNS resolver page.";
+
+    public void SetSiteNotices(bool on)
+    {
+        if (_data.SiteNoticesOn == on) return;
+        _data.SiteNoticesOn = on;
+        SaveStore();
+        DiagnosticLog.Log($"Site notices: {(on ? "on" : "off")}.");
+    }
+
+    /// <summary>Once a second. The setting is read each time, as for the uploads.</summary>
+    public List<UpkeepNotice> WatchSites(long nowMs)
+    {
+        bool on = _data.SiteNoticesOn && WindowOpen;
+        if (on != BlockedLookups.On) BlockedLookups.On = on;
+        if (nowMs - _listedMs >= 60_000) { _listedMs = nowMs; _listed.Clear(); }
+        return on ? _sites.Tick(BlockedLookups.Drain(), FindSiteBlock, nowMs) : new();
+    }
+
+    /// <summary>Which of GunWall's lists is behind it. Each list counts only for what its own way
+    /// of blocking looks like: a 0.0.0.0 line somebody else wrote is not GunWall's block.</summary>
+    private (SiteBlock Site, string List)? FindSiteBlock(string what, BlockedLookups.How how)
+    {
+        if (how == BlockedLookups.How.Sink && _customMode == "hosts" && _customDomains.Contains(what))
+            return (new SiteBlock(what, SiteBlock.Custom, what), "your custom list");
+        if (how == BlockedLookups.How.NoAnswer)
+            return _customMode == "dns-policy" && CustomEntryFor(what) is { } entry
+                ? (new SiteBlock(what, SiteBlock.Custom, entry), "your custom list") : null;
+
+        bool byAddress = how == BlockedLookups.How.Dropped;
+        if (!byAddress && _hostsFailureLogged) return null;
+        IReadOnlyList<string> names = byAddress ? DnsObservations.NameListForIp(what) : new[] { what };
+        if (names.Count == 0) return null;
+        foreach (var cat in Models.BlocklistCatalog.All)
+        {
+            if (!_data.EnabledBlocklists.Contains(cat.Key) || IsBlocklistViaWfp(cat.Key) != byAddress) continue;
+            if (!_listed.TryGetValue(cat.Key, out var listed))
+                _listed[cat.Key] = listed = new HashSet<string>(ActiveDomainsFor(cat), StringComparer.OrdinalIgnoreCase);
+            if (names.FirstOrDefault(listed.Contains) is { } name)
+                return (new SiteBlock(name, cat.Key, name), $"the list {cat.Name}");
+        }
+        return null;
+    }
+
+    /// <summary>The line of the custom list that covers a name in Windows' DNS policy: the name,
+    /// or "*." and one of its parents.</summary>
+    private string? CustomEntryFor(string name)
+    {
+        if (_customDomains.Contains(name)) return name;
+        for (string rest = name; ;)
+        {
+            if (_customDomains.Contains("*." + rest)) return "*." + rest;
+            int dot = rest.IndexOf('.');
+            if (dot < 0) return null;
+            rest = rest[(dot + 1)..];
+        }
+    }
+
+    /// <summary>
+    /// Lets a site through for the whole PC, or blocks it again. The lists themselves stay as
+    /// they are: a built-in list and the custom list keep it as an exception, which outlives a
+    /// new download or a changed file, and the DNS blocklist gets an "@@name" line.
+    /// </summary>
+    public void SetSiteAllowed(string list, string entry, bool allowed)
+    {
+        entry = (entry ?? "").Trim().ToLowerInvariant();
+        if (!IsPlainDomain(entry)) throw new ArgumentException("not a domain name");
+        if (list == SiteBlock.Dns)
+        {
+            string line = "@@" + entry;
+            var lines = _data.DnsResolverBlocklist.Where(l => !l.Trim().Equals(line, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (allowed) lines.Add(line);
+            _data.DnsResolverBlocklist = lines;
+            SaveStore();
+        }
+        else if (list == SiteBlock.Custom || Models.BlocklistCatalog.All.Any(c => c.Key == list))
+        {
+            var except = BlocklistExclusions(list);
+            if (allowed) except.Add(entry); else except.Remove(entry);
+            if (!SetBlocklistExclusions(list, except))
+                throw new InvalidOperationException("Windows did not take the changed list. Switch the list off and on again on the Security page.");
+        }
+        else throw new ArgumentException("not a list");
+        DiagnosticLog.Log($"A site was {(allowed ? "allowed" : "blocked again")} in the list '{list}'.");
+    }
+
     public string UploadReport() => _data.UploadAlertMB <= 0 ? "Upload alerts: off."
         : $"Upload alerts: above {_data.UploadAlertMB} MB in one hour, meter {(_byteMeter?.SessionActive == true ? "active" : $"NOT active [{_byteMeter?.LastError}]")}, "
           + $"{_byteMeter?.EventsTotal ?? 0:N0} events, {_byteMeter?.ParseFailures ?? 0} parse failures. {_uploads?.Report(DateTime.UtcNow)}";
@@ -5465,6 +5566,8 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
 
     public void SetRunAtStartup(bool enabled)
     {
+        if (enabled && !StartupService.MayUseTask(Environment.ProcessPath))
+            throw new InvalidOperationException("This copy of GunWall cannot start with Windows: other programs can change it.");
         bool ok = StartupService.SetEnabled(enabled);
         // Persist the user's intent regardless; reflect actual state if it failed.
         _data.RunAtStartup = enabled && ok;
@@ -5677,6 +5780,12 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         SaveStore();
         EventLog($"Blocklist {key}: {list.Count} domain(s) unticked - kept working while the category is on.");
 
+        if (key == SiteBlock.Custom)
+        {
+            ReloadCustomList();
+            RebuildHostsBlock();   // when the hosts file refuses, Windows' DNS policy follows
+            return true;
+        }
         if (!IsBlocklistOn(key)) return true;
         if (IsBlocklistViaWfp(key))
         {
@@ -6125,11 +6234,6 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         catch { }
     }
 
-    /// <summary>
-    /// Replaces current rules/settings with those from a file. Note: this loads
-    /// the records; the live WFP filters are reconciled on next strict-mode
-    /// toggle. Returns the number of rules imported.
-    /// </summary>
     /// <summary>A profile import sent as the file's text (0.99.208): the window
     /// reads the file it was given and the service never opens a path chosen by
     /// a caller.</summary>
@@ -6142,10 +6246,15 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         finally { try { System.IO.File.Delete(tmp); } catch { } }
     }
 
+    /// <summary>
+    /// Replaces the rules and settings with those from a file, in Windows as well. Until
+    /// 0.99.266 only the records were replaced while protection was on: the profile before
+    /// stayed in force until the tamper watch or a restart, and its filters were left behind.
+    /// Returns the number of rules; throws, with nothing changed, when Windows refuses.
+    /// </summary>
     public int ImportProfile(string filePath)
     {
         var imported = _store.Import(filePath);
-        ForgetSnooze();   // this session's pause, and none carried in from the file
         imported.SnoozeUntilUtc = null;
         imported.SnoozeRestoresProtection = false;
         // Without GunWall's own copy, ReloadCustomList reads the list from the path in
@@ -6158,31 +6267,82 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         imported.DnsGamingSession = _data.DnsGamingSession;
         imported.DnsSavedAdapters = _data.DnsSavedAdapters;
         imported.KnownNetworks = _data.KnownNetworks;        // where this PC has been (0.99.262)
-        imported.NetworkFilterIds = _data.NetworkFilterIds;
+        imported.NetworkFilterIds = new();
         // Filter numbers in the file are another PC's or another day's.
         foreach (var p in imported.ProgramHours) (p.FilterIds, p.Blocked) = (new(), false);
         foreach (var c in imported.CustomRules.Where(c => c.Hours != null)) (c.FilterIds, c.HoursOn, c.Applied) = (new(), false, false);
         imported.HoursZone = imported.ProtectSettings ? _data.HoursZone : "";
-        var oldHours = _data.ProgramHours.SelectMany(p => p.FilterIds)
-            .Concat(_data.CustomRules.Where(c => c.Hours != null).SelectMany(c => c.FilterIds)).ToList();
-        var former = new HashSet<ulong>();
-        CollectFilterIds(_data, former, new HashSet<object>(ReferenceEqualityComparer.Instance));
-        _data = imported;
-        _knownSet = null;
-        KeepHours();
-        RemoveHoursFilters(oldHours);   // after the new ones are in
-        if (!_data.StrictMode && EngineStarted)
+        lock (_dataLock)
         {
-            // A profile with protection off: the filters of the one before go now (0.99.264).
-            ClearAllFilterIds(_data);
-            foreach (var c in _data.CustomRules) c.Applied = false;
-            if (_data.LockdownEngaged) _data.LockdownFilterIds = _engine.EngageLockdown();
-            foreach (ulong id in former) _engine.TryDeleteFilter(id);
+            var before = _data;
+            var former = new HashSet<ulong>();
+            CollectFilterIds(before, former, new HashSet<object>(ReferenceEqualityComparer.Instance));
+            _data = imported;
+            _knownSet = null;
+            if (EngineStarted)
+            {
+                try
+                {
+                    ClearAllFilterIds(_data);
+                    foreach (var c in _data.CustomRules) c.Applied = false;
+                    if (_data.StrictMode)
+                    {
+                        RepairFiltering();
+                        if (_data.StrictFilterIds.Count == 0)
+                            throw new InvalidOperationException("Windows did not accept the filters of this profile. Your rules were not changed.");
+                    }
+                    else
+                    {
+                        KeepHours();
+                        // It leaves out what Windows refuses and does not throw.
+                        if (_data.LockdownEngaged && (_data.LockdownFilterIds = _engine.EngageLockdown()).Count == 0)
+                            throw new InvalidOperationException("Windows did not accept the lockdown of this profile. Your rules were not changed.");
+                    }
+                }
+                catch { _data = before; _knownSet = null; throw; }
+                // Only now: never a moment without filters.
+                int failed = former.Count(id => _engine.TryDeleteFilter(id) is not (0 or 0x80320003));
+                DiagnosticLog.Log($"Profile imported: {_data.Rules.Count} rule(s); {former.Count} filter(s) of the profile before removed"
+                                + (failed > 0 ? $", {failed} would not delete" : "") + ".");
+            }
+            ForgetSnooze();   // this session's pause; none comes from the file
+            // A timed block of the profile before would lift a lasting one of this profile.
+            foreach (var t in _tempTimers.Values) t.Dispose();
+            _tempTimers.Clear();
+            SaveStore();
         }
-        SaveStore();
+        System.Threading.Interlocked.Increment(ref _reactiveGeneration);   // nothing is "handled" any more
+        ReconcileTempBlocks();
+        ApplyImportedBlocklists();
         LoadVirusTotalKey("import");  // the imported key replaces the one in memory
         RaiseProtectionChanged();
         return _data.Rules.Count;
+    }
+
+    /// <summary>The imported profile's blocklists, in the hosts file. One this PC's hosts file
+    /// does not take goes the same way as when it is switched on by hand.</summary>
+    private void ApplyImportedBlocklists()
+    {
+        if (RebuildHostsBlock()) return;
+        var viaWfp = new List<string>();
+        foreach (var cat in Models.BlocklistCatalog.All)
+        {
+            if (!_data.EnabledBlocklists.Contains(cat.Key) || _data.BlocklistWfpFilters.ContainsKey(cat.Key)) continue;
+            if (ActiveDomainsFor(cat).Count is > 0 and <= MaxWfpBlocklistDomains)
+            {
+                _data.BlocklistWfpFilters[cat.Key] = new List<ulong>();
+                viaWfp.Add(cat.Key);
+            }
+            else
+            {
+                _data.EnabledBlocklists.Remove(cat.Key);
+                EventLog($"Blocklist switched off after the import (the hosts file could not be written): {cat.Key}");
+                HoldNotice(new UpkeepNotice("warn", $"Blocklist switched off: {cat.Name}",
+                    "The profile has it on, but Windows' hosts file could not be written here and the list is too long to block by address."));
+            }
+        }
+        SaveStore();
+        if (viaWfp.Count > 0 && _data.StrictMode) RestoreBlocklistWfpInBackground(viaWfp);
     }
 
     // ================================================================ stage 4c (0.99.229)

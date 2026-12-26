@@ -425,7 +425,18 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             // had to be created - on a PC where the key was already there, the task
             // stayed and started the window as administrator after a reboot.
             if (Remote) RemoveOldStartupTaskOnce();
-            RunAtStartupCheck.IsChecked = Remote ? StartupService.IsRunKeySet() || _firewall.RunAtStartup : _firewall.RunAtStartup;
+            // A window that runs the firewall itself starts through a task with administrator
+            // rights: only for a copy other programs cannot change (0.99.269).
+            RunAtStartupCheck.IsEnabled = Remote || StartupService.MayUseTask(Environment.ProcessPath);
+            RunAtStartupCheck.IsChecked = Remote ? StartupService.IsRunKeySet() || _firewall.RunAtStartup
+                : _firewall.RunAtStartup && RunAtStartupCheck.IsEnabled;
+            if (!Remote && StartupService.RemoveUnsafeTask())
+            {
+                _firewall.RecordRunAtStartup(false);
+                const string title = "GunWall no longer starts with Windows", why = "Other programs can change this copy. See the (i) in Settings, Preferences.";
+                Notify("warn", title, why, "protection");
+                ToastWindow.Show(title, why, "warn", onClick: () => OpenAt("Settings"));
+            }
             if (EventLogCheck != null) EventLogCheck.IsChecked = _firewall.EventLogEnabled;
             if (NotifSoundCheck != null) NotifSoundCheck.IsChecked = _firewall.NotificationSound;
             if (TrayNotifCheck != null) TrayNotifCheck.IsChecked = _firewall.TrayNotifications;
@@ -465,6 +476,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             ExperimentalEventsCheck.IsChecked = _firewall.ExperimentalEvents;
             if (EtwMeterCheck != null) EtwMeterCheck.IsChecked = _firewall.EtwMeterEnabled;
             UploadAlertCheck.IsChecked = _firewall.UploadAlertMB > 0;
+            SiteNoticeCheck.IsChecked = _firewall.SiteNoticesOn;
             UploadAlertCombo.SelectedIndex = _firewall.UploadAlertMB switch { 100 => 0, 1024 => 2, _ => 1 };
             if (FullscreenSilentCheck != null) FullscreenSilentCheck.IsChecked = _firewall.FullscreenSilent;
             if (AutoAllowCoreCheck != null) AutoAllowCoreCheck.IsChecked = _firewall.AutoAllowCoreWindows;
@@ -525,7 +537,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             StartUpdateCheckLoop();
             _ = OfferFirstRunDownloadsAsync();
 
-            AboutText.Text = $"GunWall v0.99.265 - free, open-source, no telemetry. " +
+            AboutText.Text = $"GunWall v0.99.269 - free, open-source, no telemetry. " +
                              $"Your profile is saved at: {_firewall.ProfileFolder}";
 
             // Try event-driven detection (kernel net events). If it starts, it
@@ -1257,6 +1269,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         // or not; the background service runs the same pass while this is closed.
         try
         {
+            if (!Remote && _dnsObserver.Ended) StartOrStopDnsObserver();   // stopped by something else (0.99.268)
             // The service enforces for a window that uses it, and sends its notices.
             if (!Remote)
                 foreach (var n in Upkeep.Tick(snap.Conns, snap.Procs))
@@ -2041,7 +2054,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     }
 
     /// <summary>Feed the resolver the preset file plus the user's manual lines.</summary>
-    private void ApplyDnsBlocklists()
+    /// <param name="lines">The saved lines, or null for what the box says.</param>
+    private void ApplyDnsBlocklists(IEnumerable<string>? lines = null)
     {
         // Filters installed for previously blocked domains must go when the list
         // changes, or removing a domain would leave its addresses blocked with
@@ -2059,7 +2073,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         catch (Exception ex) { Services.DiagnosticLog.LogException("ClearDomainReactiveBlocks", ex); }
 
         var merged = LoadDnsPresetLines();
-        merged.AddRange(DnsBlockLines(DnsBlockBox.Text));
+        merged.AddRange(lines ?? DnsBlockLines(DnsBlockBox.Text));
         _dnsResolver.SetBlocklist(merged);
     }
 
@@ -2128,7 +2142,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     // ===================================================== notification center (§13)
     /// <summary>Record a notable event in the Alerts page and bump the sidebar
     /// badge when the page isn't open. Safe to call from any UI-thread path.</summary>
-    private void Notify(string kind, string title, string detail, string cat = "general", DateTime? utc = null, string network = "")
+    private void Notify(string kind, string title, string detail, string cat = "general", DateTime? utc = null, string network = "", SiteBlock? site = null)
     {
         // Categories the user silenced in Settings never reach the Alerts page.
         // The list comes from the service in service mode: with the service gone
@@ -2140,7 +2154,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         try
         {
             if (AlertsList == null) return;
-            _notifications.Insert(0, new AppNotification { Kind = kind, Title = title, Detail = detail, Time = utc?.ToLocalTime() ?? DateTime.Now, Network = network });
+            _notifications.Insert(0, new AppNotification { Kind = kind, Title = title, Detail = detail, Time = utc?.ToLocalTime() ?? DateTime.Now, Network = network, Site = site });
             while (_notifications.Count > MaxNotifications)
                 _notifications.RemoveAt(_notifications.Count - 1);
             if (!_alertsVisible) _unreadNotifications++;
@@ -2153,7 +2167,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     /// also comes up in the corner (0.99.261), except over a full-screen app when popups wait for that.</summary>
     private void ShowNotice(UpkeepNotice n)
     {
-        Notify(n.Level, n.Title, n.Body, n.Category, n.Utc, n.Network);
+        Notify(n.Level, n.Title, n.Body, n.Category, n.Utc, n.Network, n.Site);
         if (!n.InCorner) return;
         try
         {
@@ -2161,6 +2175,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             if (n.Network.Length > 0)
                 ToastWindow.Show(ShortNetwork(n.Title), n.Body, n.Level, onClick: () => OpenAt("Security"),
                                  actionText: "It's home", onAction: () => MakeHome(n.Network));
+            else if (n.Site is { } site)
+                ToastWindow.Show($"{ShortSite(site.Name)} is blocked", n.Body.Replace($" ({site.Entry})", ""), n.Level, onClick: () => OpenAt("Alerts"),
+                                 actionText: "Allow site", onAction: () => AllowSite(site));
             else
                 ToastWindow.Show(n.Title, n.Body, n.Level, onClick: () => OpenAt("Alerts"),
                                  actionText: "Show", onAction: () => RevealApp(n.Program));
@@ -2168,13 +2185,59 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         catch (Exception ex) { Services.DiagnosticLog.LogException("ShowNotice", ex); }
     }
 
+    private void AlertAllowSite_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: SiteBlock site }) AllowSite(site);
+    }
+
+    /// <summary>Lets a site through on this PC (0.99.267), with Undo in the notice that follows.</summary>
+    private async void AllowSite(SiteBlock site)
+    {
+        if (!await SetSiteAllowed(site, allowed: true)) return;
+        // Answered: its button goes from Alerts.
+        for (int i = 0; i < _notifications.Count; i++)
+            if (_notifications[i] is { } n && n.Site == site)
+                _notifications[i] = new AppNotification { Kind = n.Kind, Title = n.Title, Detail = "Allowed on this PC.", Time = n.Time };
+        ToastWindow.Show($"{ShortSite(site.Entry)} is allowed", "Reload the page.", actionText: "Undo", onAction: async () =>
+        {
+            if (await SetSiteAllowed(site, allowed: false)) ToastWindow.Show("Undone", $"{ShortSite(site.Entry)} is blocked again.");
+        });
+    }
+
+    /// <summary>A long name loses its beginning in the notice: the end says whose site it is.</summary>
+    internal static string ShortSite(string name) => name.Length > 21 ? "\u2026" + name[^20..] : name;
+
+    private async Task<bool> SetSiteAllowed(SiteBlock site, bool allowed)
+    {
+        try
+        {
+            await OffWindow(() =>
+            {
+                _firewall.SetSiteAllowed(site.List, site.Entry, allowed);
+                Services.HostsFileService.FlushDns();
+            });
+            if (site.List == SiteBlock.Dns)
+            {
+                // The box as well: its next Apply writes every line. What is being typed there stays.
+                string line = "@@" + site.Entry;
+                var lines = DnsBlockLines(DnsBlockBox.Text).Where(l => !l.Equals(line, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (allowed) lines.Add(line);
+                DnsBlockBox.Text = string.Join(Environment.NewLine, lines);
+                ApplyDnsBlocklists(_firewall.DnsResolverBlocklist);
+            }
+            UpdateCustomListStatus();
+            BuildBlocklistCatUi();
+            return true;
+        }
+        catch (Exception ex) { ShowError(ex); return false; }
+    }
+
     /// <summary>Two lines in the notice; Alerts and the card have the whole name.</summary>
     internal static string ShortNetwork(string title) => title.Length > 28 ? title[..27].TrimEnd() + "\u2026" : title;
 
-    /// <summary>Notices the background service raised while no window was open.</summary>
+    /// <summary>Notices raised while no window was open, or by an import.</summary>
     private void ShowHeldNotices()
     {
-        if (!Remote) return;
         try { foreach (var n in _firewall.TakeHeldNotices()) ShowNotice(n); }
         catch (Exception ex) { Services.DiagnosticLog.LogException("ShowHeldNotices", ex); }
     }
@@ -3003,6 +3066,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         using var _perf = PerfMonitor.Measure("UpdateHealthCard");
         UploadAlertStatus.Text = _firewall.UploadAlertState;
         UploadAlertStatus.Visibility = UploadAlertStatus.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        SiteNoticeStatus.Text = _firewall.SiteNoticeProblem;
+        SiteNoticeStatus.Visibility = SiteNoticeStatus.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (HealthPipeline == null) return;
 
         HealthPipeline.Text =
@@ -9564,6 +9629,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 "none" => "  -  NOT blocking: " + (detail.Length > 0 ? detail : "neither the hosts file nor Windows' DNS policy could be changed"),
                 _ => "  -  checking...",
             };
+            int allowed = _firewall.BlocklistExclusions(SiteBlock.Custom).Count;
+            if (allowed > 0) state += $"  -  {allowed:N0} allowed from a notice (Clear, then choose the list again, to block them)";
             CustomListStatus.Text = $"{n:N0} domain(s) loaded from {System.IO.Path.GetFileName(path)}{state}  -  {path}";
             if (n > 0 && mode == "none" && !_customListWarned)
             {
@@ -9771,7 +9838,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         catch (Exception ex) { ShowError(ex); }
     }
 
-    private void RestoreBackup_Click(object sender, RoutedEventArgs e)
+    private async void RestoreBackup_Click(object sender, RoutedEventArgs e)
     {
         if (BackupsCombo?.SelectedItem is not ComboBoxItem item || item.Tag is not string name)
         {
@@ -9779,15 +9846,14 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             return;
         }
         var ask = ThemedMessageBox.Show(
-            "Restore this backup? It replaces your current rules and settings.\n\n" +
-            "Filters are re-applied when you next toggle strict mode.",
+            "Restore this backup? It replaces your current rules and settings.",
             "Restore backup", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
         if (ask != MessageBoxResult.OK) return;
         try
         {
-            int n = _firewall.RestoreBackup(name);
-            RebuildAppsList();
-            RefreshRulesList();
+            int n = 0;
+            await OffWindow(() => n = _firewall.RestoreBackup(name));
+            RefreshAfterProfileChange();
             if (BackupStatus != null) BackupStatus.Text = $"Restored ({n} app rules).";
         }
         catch (Exception ex) { ShowError(ex); }
@@ -9805,7 +9871,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         catch (Exception ex) { ShowError(ex); }
     }
 
-    private void LoadProfile_Click(object sender, RoutedEventArgs e)
+    private async void LoadProfile_Click(object sender, RoutedEventArgs e)
     {
         if (ProfilesCombo.SelectedItem is not string name)
         {
@@ -9814,11 +9880,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         try
         {
-            int n = _firewall.LoadProfile(name);
-            if (ProfileStatus != null)
-                ProfileStatus.Text = $"Loaded '{name}' ({n} rules). Re-toggle the firewall to apply filters.";
-            RebuildAppsList();
-            RefreshRulesList();
+            int n = 0;
+            await OffWindow(() => n = _firewall.LoadProfile(name));
+            RefreshAfterProfileChange();
+            if (ProfileStatus != null) ProfileStatus.Text = $"Loaded '{name}' ({n} rules).";
         }
         catch (Exception ex) { ShowError(ex); }
     }
@@ -10494,7 +10559,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         catch (Exception ex) { ShowError(ex); }
     }
 
-    private void ImportProfile_Click(object sender, RoutedEventArgs e)
+    private async void ImportProfile_Click(object sender, RoutedEventArgs e)
     {
         var answer = ThemedMessageBox.Show(
             "Importing replaces your current rules and settings with the file's. Continue?",
@@ -10510,8 +10575,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         try
         {
             // The service never opens a path chosen by a caller: it gets the text.
-            int count = Remote ? _firewall.ImportProfileJson(System.IO.File.ReadAllText(dlg.FileName))
-                               : _firewall.ImportProfile(dlg.FileName);
+            int count = 0;
+            await OffWindow(() => count = Remote ? _firewall.ImportProfileJson(System.IO.File.ReadAllText(dlg.FileName))
+                                                 : _firewall.ImportProfile(dlg.FileName));
             RefreshAfterProfileChange();
             ThemedMessageBox.Show($"Imported {count} rule(s).", "GunWall",
                 MessageBoxButton.OK, MessageBoxImage.Information);
@@ -10538,6 +10604,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             ("blocklists", BuildBlocklistCatUi),
             ("dashboard", RefreshDashboardStats),
             ("panel", RefreshVisiblePanel),
+            ("notices", ShowHeldNotices),          // a blocklist this PC could not take (0.99.266)
         })
         {
             try { step(); }
@@ -10584,7 +10651,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 }
                 else if (_firewall.RunAtStartup != run) _firewall.RecordRunAtStartup(run);
             }
-            else _firewall.SetRunAtStartup(run);
+            // Not offered: nothing to change. The task may be another copy's.
+            else if (RunAtStartupCheck?.IsEnabled == true) _firewall.SetRunAtStartup(run);
         }
         catch (Exception ex)
         {
@@ -10635,6 +10703,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                      && int.TryParse(uai.Tag?.ToString(), out int uav) ? uav : 0;
         if (upload > 0 && (_firewall.UploadAlertMB <= 0 || upload < _firewall.UploadAlertMB)) _firewall.TightenUploadAlertMB(upload);
         else if (upload != _firewall.UploadAlertMB) _firewall.SetUploadAlertMB(upload);
+        _firewall.SetSiteNotices(SiteNoticeCheck?.IsChecked == true);
         if (PopupDefaultCombo?.SelectedItem is ComboBoxItem pdi)
             // Fallback is "block": if the tag is ever missing, fail closed.
             _firewall.SetPopupDefaultAllow((pdi.Tag?.ToString() ?? "block") == "allow");

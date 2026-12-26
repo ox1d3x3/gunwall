@@ -111,6 +111,12 @@ kernel filters before deleting anything. See [Chapter 17](#17-uninstalling).
 1. Download `GunWall.exe` from the same release.
 2. Open it and choose **Yes** when Windows asks for administrator approval.
 
+To let it start with Windows, make a folder inside `C:\Program Files` first, copy `GunWall.exe`
+into it and open that copy. Copy it, do not move it: a moved file still belongs to you, and
+other programs can change it. In any other folder *Run GunWall when Windows starts* is off,
+because that start has administrator rights and does not ask: a program that replaced the file
+would get them.
+
 Nothing is written outside your data folder. **But read
 [Chapter 17](#17-uninstalling) before you ever delete the folder** — the filters
 outlive it.
@@ -744,10 +750,11 @@ notifications.
 | Start minimized to tray | GunWall starts hidden |
 | Watch for tampering with the firewall's filters | Detects and restores filters removed by other software |
 | **Tell me when a program uploads far more than usual** | Off by default. See *Upload alerts* below |
+| **Tell me when a list blocks a site** | Off by default. See *Site blocked* below |
 | Open GunWall with a single tray click | Double-click always works regardless |
 | UI size | 50% to 150%; 100% by default (more compact than before 0.99.219, when 100% was larger). Also **Ctrl + mouse wheel**, **Ctrl + plus / minus**, and **Ctrl + 0** for the default, anywhere in the app |
 | App icon size | Small, Medium (default) or Large icons in the Applications list |
-| **Run GunWall when Windows starts** | **Recommended** — without it, nothing can prompt after a reboot |
+| **Run GunWall when Windows starts** | **Recommended** — without it, nothing can prompt after a reboot. A portable copy needs to be in a folder inside `C:\Program Files` for it: see [Portable](#portable) |
 | **Keep protection running when GunWall is closed (background service)** | On by default in the installed version (since 0.99.205); untick it to turn it off, and later installs keep it off. A Windows service runs protection whenever the window is not open — after you exit, after sign-out, and from boot, before anyone signs in. It enforces everything the window does: your rules, direct-connection and blocked-domain blocks, access rules and the tamper watch. Programs needing a decision wait for the window and stay blocked meanwhile in Zero Trust. Below it, **This window uses the background service** (on by default since 0.99.224) keeps the firewall in the service while the window is open too, so protection never changes hands when you open or close GunWall; the window asks the service for everything. Untick it to have the window run the firewall itself (from the next start); GunWall then asks for administrator approval each time it opens. If the service is stopped, a banner at the top of the window says so, with **Start it** (one administrator approval). Needs the installed version with the background service on |
 | **Protect settings** | Off by default. GunWall opens without administrator rights; with this on, any change that makes protection looser — allowing an app, turning protection off, pausing, removing a rule or a block, importing a profile — first asks Windows for administrator approval, once, and then allows such changes for 5 minutes or until you close GunWall (**Lock now** ends it sooner). Reading the connection history asks as well. Changes that make protection stricter never ask. Turning it off asks too. Applies while the window uses the background service |
 | Send firewall events to the Windows Event Log | For central log collection |
@@ -758,6 +765,26 @@ notifications.
 | Keep window always on top | |
 | Keep a SHA-256 hash with each rule | A blocked program stays blocked when the same file is copied or moved to another folder. An update to an allowed program is not reported |
 | Experimental options | Precise per-app data metering (ETW), and kernel event detection |
+
+**Site blocked** — a notice when a page or a program does not work because one of GunWall's own
+lists blocks its site: the blocklists on the Security page, or your custom list. It names the site
+and the list. **Allow site** lets it through for the whole PC, and **Undo** in the next notice
+blocks it again.
+
+- Once per site per day, and at most one a minute in the corner; the rest are on the Alerts page.
+  *Windows telemetry & tracking* is on Alerts only, because Windows asks for those sites all day.
+  The DNS blocklist keeps its own *Blocked domain reached* on Alerts, with the same button.
+- Allowing makes protection looser: with **Protect settings** on, Windows asks first.
+- An allowed site stays allowed when the list is updated. To block it again later: for a built-in
+  list tick it under **Show domains**; for the custom list press **Clear** and choose the file
+  again; for the DNS blocklist remove its `@@` line.
+- It needs **Watch system DNS lookups** on the DNS resolver page. A list that GunWall had to block
+  by address, because the hosts file could not be changed, also needs kernel event detection.
+- What it does not see: a browser that uses its own secure DNS does not ask Windows. A site that
+  something other than GunWall blocks is not reported.
+- The names are not saved, and not in the log or a diagnostics export. The DNS blocklist is the
+  exception: the log names the sites it blocks. Nothing is reported while GunWall's window is not
+  running.
 
 **Upload alerts** — a notice when a program sends more than the limit (100 MB, 500 MB or 1 GB)
 to the internet within one hour, and more than three times its busiest hour of the last 30
@@ -855,7 +882,8 @@ again.
 
 - **Profile (rules backup)** — **Export profile** and **Import profile** write or
   read every rule and setting as one file. What belongs to this PC, such as a waiting
-  update or its DNS servers, is not taken from the file
+  update or its DNS servers, is not taken from the file. The new rules are in force at
+  once, also when a saved profile is loaded or a backup restored
 - **Profiles** — save every rule **and setting** under a name (e.g. Home, Work,
   Travel) and switch between them
 - **Rule profiles** — save only your per-app allow/block decisions under a name
