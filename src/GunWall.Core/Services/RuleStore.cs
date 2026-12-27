@@ -4,6 +4,17 @@ using GunWall.Models;
 
 namespace GunWall.Services;
 
+/// <summary>Another program holds the profile and does not let it go (0.99.273). It is not
+/// damaged, so nothing may start, or save, without it.</summary>
+public sealed class ProfileInUseException : IOException
+{
+    public ProfileInUseException(string file, Exception inner)
+        : base($"another program is holding GunWall's profile ({file}). Nothing was changed.", inner) { }
+
+    /// <summary>ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION (winerror.h).</summary>
+    public static bool Is(IOException ex) => (ex.HResult & 0xFFFF) is 32 or 33;
+}
+
 /// <summary>
 /// Persists firewall rules and lockdown state to a JSON file under
 /// %ProgramData%\GunWall. State is machine-wide because WFP filters are
@@ -97,6 +108,9 @@ public sealed class RuleStore
                 string json = ReadProfileText();
                 return JsonSerializer.Deserialize<StoreData>(json, ReadOpts) ?? new StoreData();
             }
+            // Not without rules (0.99.273): that turned protection off, and the next save
+            // replaced the real profile with an empty one.
+            catch (IOException ex) when (ProfileInUseException.Is(ex)) { throw new ProfileInUseException(_file, ex); }
             catch (Exception ex)
             {
                 // Starting clean rather than crashing is right. Doing it SILENTLY
@@ -138,6 +152,14 @@ public sealed class RuleStore
     /// left the profile unreadable).</summary>
     private string ReadProfileText()
     {
+        // Held by another program for a moment (a backup, a virus scanner) it is no damaged
+        // file: that starts without rules, with protection off (0.99.272).
+        for (int attempt = 0; attempt < 50; attempt++)
+        {
+            try { return ReadShared(_file); }
+            catch (IOException) when (File.Exists(_file)) { Thread.Sleep(100); }
+            catch (UnauthorizedAccessException) { break; }
+        }
         try { return ReadShared(_file); }
         catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows())
         {
@@ -226,9 +248,15 @@ public sealed class RuleStore
         {
             Directory.CreateDirectory(_dir);
             string json = JsonSerializer.Serialize(data, JsonOpts);
-            // Write to a temp file then move, so a crash mid-write can't corrupt state.
+            // Write to a temp file then move, so a crash mid-write can't corrupt state. On
+            // the disk before the rename (0.99.272): Windows may write the new name first,
+            // and a power cut in between left a file of zeros.
             string tmp = _file + ".tmp";
-            File.WriteAllText(tmp, json);
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write))
+            {
+                fs.Write(System.Text.Encoding.UTF8.GetBytes(json));
+                fs.Flush(flushToDisk: true);
+            }
             // A rename, not a copy (0.99.208): another process reading the profile
             // sees the whole old file or the whole new one, never half of each. A
             // reader holding it open is waited for briefly.
@@ -255,11 +283,15 @@ public sealed class RuleStore
     /// What describes a PC rather than a choice stays behind (0.99.250): the service
     /// deletes the pending installer and sets the saved DNS servers as SYSTEM, so a
     /// file naming either could delete any file or redirect this PC's DNS.</summary>
-    public StoreData Import(string filePath)
+    public StoreData Import(string filePath) => Parse(File.ReadAllText(filePath));
+
+    /// <summary>The same from the file's text: the preview reads a profile exactly as the import does.</summary>
+    public static StoreData Parse(string json)
     {
-        string json = File.ReadAllText(filePath);
-        var data = JsonSerializer.Deserialize<StoreData>(json, ReadOpts)
-                   ?? throw new InvalidDataException("Profile file is empty or invalid.");
+        StoreData? data;
+        try { data = JsonSerializer.Deserialize<StoreData>(json, ReadOpts); }
+        catch (JsonException ex) { throw new InvalidDataException("This file is not a GunWall profile, or it is damaged.", ex); }
+        if (data == null) throw new InvalidDataException("Profile file is empty or invalid.");
         data.PendingUpdateVersion = "";
         data.PendingUpdatePath = "";
         data.DnsRedirectActive = false;

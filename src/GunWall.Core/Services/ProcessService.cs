@@ -87,11 +87,15 @@ public sealed class ProcessService
             // Ids only (0.99.246), and details for the few that are new:
             // Process.GetProcesses() made an object per process, 591 KB on every poll.
             var live = new HashSet<int>(LiveProcessIds());
+            Dictionary<int, string>? hidden = null;
             foreach (int pid in live)
                 if (!_cache.ContainsKey(pid))
                 {
                     string path = ResolvePath(pid);
-                    _cache[pid] = (ShownName.Safe(SafeProcessName(pid, path)), path);
+                    // A protected process shows no path, and asking for its name makes Windows list
+                    // every process: listed once for all of them, not 88 times (0.99.270).
+                    string? name = path.Length > 0 ? null : (hidden ??= AllNames()).GetValueOrDefault(pid);
+                    _cache[pid] = (ShownName.Safe(name ?? SafeProcessName(pid, path)), path);
                 }
 
             var dead = _cache.Keys.Where(pid => !live.Contains(pid)).ToList();
@@ -178,6 +182,18 @@ public sealed class ProcessService
         apps.OrderByDescending(a => a.ActiveConnections)
             .ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+    private static Dictionary<int, string> AllNames()
+    {
+        var names = new Dictionary<int, string>();
+        try
+        {
+            foreach (var p in Process.GetProcesses())
+                using (p) names[p.Id] = p.ProcessName;
+        }
+        catch { /* asked one by one instead */ }
+        return names;
+    }
 
     private static string SafeProcessName(int pid, string path)
     {

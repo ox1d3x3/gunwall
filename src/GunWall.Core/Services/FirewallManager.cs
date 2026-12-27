@@ -336,7 +336,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         if (IsBlocked(exePath))
         {
             blocked = true;
-            if (_data.TempBlocks.TryGetValue(exePath, out var until) && until > DateTime.UtcNow)
+            if (_data.TempBlocks.TryGetValue(exePath.ToLowerInvariant(), out var until) && until > DateTime.UtcNow)
                 return $"Timed block \u2014 until {until.ToLocalTime():HH:mm}";
             return "App rule \u2014 Block";
         }
@@ -970,6 +970,19 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
     public void AllowApp(string exePath, string displayName)
     {
         FollowHours(exePath);
+        // With protection off there is nothing to install, and the approval that is
+        // there stays (0.99.272: it was removed, and the program asked again later).
+        if (!_data.StrictMode)
+            lock (_dataLock)
+                if (_data.Rules.FirstOrDefault(r => r.Status == AppStatus.Allowed
+                        && string.Equals(r.ExecutablePath, exePath, StringComparison.OrdinalIgnoreCase)) is { } mine)
+                {
+                    mine.UntilRestart = mine.UntilExit = false;
+                    mine.AllowUntilUtc = null;
+                    mine.AllowedByFolder = "";
+                    SaveStore();
+                    return;
+                }
         UnblockApp(exePath);
         // Allowing for good an app that was allowed once keeps it past the restart.
         lock (_dataLock)
@@ -1274,6 +1287,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
                     UntilExit = r.UntilExit,
                     AllowUntilUtc = r.AllowUntilUtc,
                     AllowedByFolder = r.AllowedByFolder,
+                    BlockUntilUtc = r.Status == AppStatus.Blocked && _data.TempBlocks.TryGetValue(exePath.ToLowerInvariant(), out var until) ? until : null,
                 };
         }
     }
@@ -1295,6 +1309,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         }
         if (snapshot.Status == AppStatus.Blocked) BlockApp(path, name);
         else AllowApp(path, name);
+        if (snapshot.BlockUntilUtc is { } end) TimeBlock(path, name, end);
         lock (_dataLock)
         {
             var r = _data.Rules.FirstOrDefault(x => x.Status == snapshot.Status
@@ -1448,7 +1463,10 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
             DisplayName = prior.DisplayName,
             Status = prior.Status,
             Silent = prior.Silent,
-            UntilRestart = prior.UntilRestart,   // an allow-once stays one across an update
+            UntilRestart = prior.UntilRestart,   // an allow that ends stays one across an update
+            UntilExit = prior.UntilExit,
+            AllowUntilUtc = prior.AllowUntilUtc,
+            AllowedByFolder = FolderAllows.Contains(prior.AllowedByFolder, exePath) ? prior.AllowedByFolder : "",
             BypassBlocklists = prior.BypassBlocklists,
             Hash = _data.HashesEnabled ? HashService.Compute(exePath) : "",
             Signer = VersionedPaths.UsableSigner(newSig),
@@ -1469,6 +1487,8 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
             if (KnownSet.Add(exePath)) _data.KnownApps.Add(exePath);
             SaveStore();
         }
+        if (_data.TempBlocks.TryGetValue(prior.ExecutablePath.ToLowerInvariant(), out var blockEnds))
+            TimeBlock(exePath, rule.DisplayName, blockEnds);
         Version fromV = store ? StorePackagePaths.Split(prior.ExecutablePath)!.Version : VersionedPaths.Split(prior.ExecutablePath)!.Version;
         Version toV = store ? StorePackagePaths.Split(exePath)!.Version : VersionedPaths.Split(exePath)!.Version;
         DiagnosticLog.Log($"{prior.DisplayName} updated ({fromV} -> {toV}{(store ? ", Store app" : "")}): the "
@@ -1507,7 +1527,8 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
             return;
         }
 
-        if (IsBlocked(exePath)) return;
+        bool timed = DropTimedBlock(exePath);   // blocked for good from here on
+        if (IsBlocked(exePath)) { if (timed) SaveStore(); return; }
         RemoveAllowRule(exePath); // an explicit block supersedes an allow
 
         var ids = _engine.BlockApplication(exePath);
@@ -1532,6 +1553,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
     /// </summary>
     public void BlockAppDirection(string exePath, string displayName, bool outbound)
     {
+        DropTimedBlock(exePath);
         RemoveAllowRule(exePath);
         // Remove any existing full block first so directions don't stack oddly.
         var existing = _data.Rules.FirstOrDefault(r =>
@@ -1555,9 +1577,10 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
     /// <summary>Removes the block for an application and persists. Idempotent.</summary>
     public void UnblockApp(string exePath)
     {
+        bool timed = DropTimedBlock(exePath);
         var rule = _data.Rules.FirstOrDefault(r =>
             string.Equals(r.ExecutablePath, exePath, StringComparison.OrdinalIgnoreCase));
-        if (rule is null) return;
+        if (rule is null) { if (timed) SaveStore(); return; }
 
         _engine.RemoveFilters(rule.FilterIds);
         _data.Rules.Remove(rule);
@@ -1645,6 +1668,13 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
             // exist, while the real "CustomBlocklistPath" sat in the reset set and
             // would have taken the user's chosen list file with it.
             "DnsGamingSession",    // a live session, not a preference
+            "SnoozeRestoresProtection",   // a running pause: without it protection stays off
+
+            // What is so on this PC, or what has happened, whatever is recorded here (0.99.272).
+            "DnsProvider", "RunAtStartup", "ActiveProfile", "ReviewWindowPending",
+            "LastRunVersion", "FirstRunCompleted", "PendingUpdateVersion", "PendingUpdatePath",
+            "LastUpdateCheckUtc", "LastUpdateCheckResult", "GeoIpLastRefreshUtc",
+            "GeoIpLastRefreshResult", "OuiLastRefreshUtc", "OuiLastRefreshResult",
         };
 
         // The user's own values, from the one list ClearStore also reads. Kept
@@ -2332,8 +2362,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
             try { any |= DropHours(exePath); } catch (InvalidOperationException ex) { DiagnosticLog.LogException("ForgetApp/hours", ex); }
             foreach (var k in _data.AccessPolicies.Keys.Where(k => string.Equals(k, exePath, StringComparison.OrdinalIgnoreCase)).ToList())
             { _data.AccessPolicies.Remove(k); any = true; }
-            foreach (var k in _data.TempBlocks.Keys.Where(k => string.Equals(k, exePath, StringComparison.OrdinalIgnoreCase)).ToList())
-            { _data.TempBlocks.Remove(k); any = true; }
+            any |= DropTimedBlock(exePath);
             foreach (var k in _data.AppNotes.Keys.Where(k => string.Equals(k, exePath, StringComparison.OrdinalIgnoreCase)).ToList())
             { _data.AppNotes.Remove(k); any = true; }
             if (_data.P2pApps.RemoveAll(p => string.Equals(p, exePath, StringComparison.OrdinalIgnoreCase)) > 0) any = true;
@@ -2875,8 +2904,12 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
     /// </summary>
     public void SetSilent(string exePath, string displayName, bool silent)
     {
-        var rule = _data.Rules.FirstOrDefault(r =>
+        FirewallRule? Find() => _data.Rules.FirstOrDefault(r =>
             string.Equals(r.ExecutablePath, exePath, StringComparison.OrdinalIgnoreCase));
+        var rule = Find();
+        if (rule is null && !silent) return;
+        // Really allowed, not only listed as such (0.99.272).
+        if (rule is null && _data.StrictMode) { AllowApp(exePath, displayName); rule = Find(); }
         if (rule is null)
         {
             rule = new FirewallRule
@@ -2970,10 +3003,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         foreach (var kv in new Dictionary<string, DateTime>(_data.TempBlocks))
         {
             if (kv.Value > now) continue; // still active
-            string key = kv.Key;
-            try { UnblockApp(key); } catch { }
-            _data.TempBlocks.Remove(key);
-            if (_tempTimers.TryGetValue(key, out var t)) { t.Dispose(); _tempTimers.Remove(key); }
+            EndTimedBlock(kv.Key);
             n++;
         }
         if (n > 0) { try { SaveStore(); } catch { } }
@@ -2983,24 +3013,17 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
     // ------------------------------------------------ blocklist
     public IReadOnlyList<string> Blocklist => _data.Blocklist;
 
-    /// <summary>Adds IPs to the blocklist and installs block filters for them.</summary>
+    /// <summary>Adds IPs to the blocklist and installs block filters for them. A line that
+    /// is no IPv4 address or subnet is left out: listed, it looked blocked (0.99.272).</summary>
     public int AddToBlocklist(IEnumerable<string> addresses)
     {
         int added = 0;
+        var listed = new HashSet<string>(_data.Blocklist, StringComparer.OrdinalIgnoreCase);
         foreach (var raw in addresses)
         {
             string ip = raw.Trim();
-            if (string.IsNullOrEmpty(ip) || ip.StartsWith('#')) continue;
-            if (_data.Blocklist.Contains(ip, StringComparer.OrdinalIgnoreCase)) continue;
-
-            // Accept a single IPv4 or an IPv4/prefix subnet. Both apply via the
-            // conditioned-filter address+mask path. Non-IP entries are stored
-            // but not filtered (kept for a future DNS-resolving blocklist).
-            if (IsFilterableBlocklistEntry(ip))
-            {
-                var ids = _engine.AddCustomRule(true, true, "Any", ip, 0);
-                _data.BlocklistFilterIds.AddRange(ids);
-            }
+            if (!IsFilterableBlocklistEntry(ip) || !listed.Add(ip)) continue;
+            _data.BlocklistFilterIds.AddRange(BlockAddress(ip));
             _data.Blocklist.Add(ip);
             added++;
         }
@@ -3541,7 +3564,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
     private static readonly HashSet<string> DeclarativeScopes =
         new(StringComparer.Ordinal) { "local", "lan", "incoming", "internet", "server" };
 
-    private static bool IsDeclarativeScopeKey(string key, out string path, out string scope)
+    internal static bool IsDeclarativeScopeKey(string key, out string path, out string scope)
     {
         path = scope = "";
         if (key.StartsWith("domainblock|", StringComparison.Ordinal) ||
@@ -3561,11 +3584,20 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
              ?.ExecutablePath ?? lowered;
 
     /// <summary>IPv4 or IPv4/prefix - the user IP blocklist entries enforced as filters.</summary>
-    private static bool IsFilterableBlocklistEntry(string ip)
+    public static bool IsFilterableBlocklistEntry(string ip)
     {
-        string ipPart = ip.Contains('/') ? ip[..ip.IndexOf('/')] : ip;
-        return System.Net.IPAddress.TryParse(ipPart, out var parsed)
-            && parsed.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork;
+        int slash = ip.IndexOf('/');
+        return System.Net.IPAddress.TryParse(slash < 0 ? ip : ip[..slash], out var parsed)
+            && parsed.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
+            && (slash < 0 || int.TryParse(ip[(slash + 1)..], out int prefix) && prefix is >= 0 and <= 32);
+    }
+
+    /// <summary>An address of the IP blocklist, to and from (0.99.270: only to).</summary>
+    private List<ulong> BlockAddress(string ip)
+    {
+        var ids = _engine.AddCustomRule(true, true, "Any", ip, 0);
+        ids.AddRange(_engine.AddCustomRule(true, false, "Any", ip, 0));
+        return ids;
     }
 
     /// <summary>Installs one system rule's filters: the single path for switching
@@ -3636,7 +3668,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         foreach (var entry in _data.Blocklist)
         {
             if (!IsFilterableBlocklistEntry(entry)) continue;
-            try { blocklist.AddRange(_engine.AddCustomRule(true, true, "Any", entry, 0)); }
+            try { blocklist.AddRange(BlockAddress(entry)); }
             catch (Exception ex) { DiagnosticLog.LogException("Reinstall/blocklist entry", ex); }
         }
         _data.BlocklistFilterIds = blocklist;
@@ -5301,42 +5333,60 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
     private readonly Dictionary<string, System.Threading.Timer> _tempTimers = new();
 
     /// <summary>
-    /// Blocks an app now and automatically unblocks it after the given duration.
-    /// In-memory only — a restart cancels pending reverts (the block persists
-    /// until manually changed). Returns the revert time.
+    /// Blocks an app now and automatically unblocks it after the given duration, also
+    /// across a restart. Deciding on the app again meanwhile ends the timing, not the
+    /// decision. Returns the revert time.
     /// </summary>
     public DateTime BlockAppTemporarily(string exePath, string displayName, TimeSpan duration)
     {
         BlockApp(exePath, displayName);
+        if (!IsBlocked(exePath)) return DateTime.Now;   // refused: GunWall itself
         EventLog($"Temporary block for {duration.TotalMinutes:0} min: {displayName}");
-
-        string key = exePath.ToLowerInvariant();
-        DateTime expiryUtc = DateTime.UtcNow.Add(duration);
-        _data.TempBlocks[key] = expiryUtc;   // persist so it survives a restart
-        SaveStore();
-
-        ArmTempTimer(key, exePath, displayName, duration);
+        TimeBlock(exePath, displayName, DateTime.UtcNow.Add(duration));
         return DateTime.Now.Add(duration);
+    }
+
+    /// <summary>Gives a block its end (UTC); one that has passed ends it now.</summary>
+    private void TimeBlock(string exePath, string displayName, DateTime endUtc)
+    {
+        string key = exePath.ToLowerInvariant();
+        _data.TempBlocks[key] = endUtc;   // persist so it survives a restart
+        SaveStore();
+        ArmTempTimer(key, exePath, displayName, endUtc - DateTime.UtcNow);
+    }
+
+    /// <summary>The timing of a block, not the block: every new decision on the program
+    /// goes through here, or the old timer ends that one too (0.99.272). Does not save.</summary>
+    private bool DropTimedBlock(string exePath)
+    {
+        string key = exePath.ToLowerInvariant();
+        if (_tempTimers.Remove(key, out var timer)) timer.Dispose();
+        return _data.TempBlocks.Remove(key);
+    }
+
+    /// <summary>The time is over. Only a block ends with it, never an allow.</summary>
+    private void EndTimedBlock(string exePath)
+    {
+        try { if (IsBlocked(exePath)) UnblockApp(exePath); }
+        catch (Exception ex) { DiagnosticLog.LogException("EndTimedBlock", ex); }
+        if (DropTimedBlock(exePath)) SaveStore();
     }
 
     private void ArmTempTimer(string key, string exePath, string displayName, TimeSpan duration)
     {
-        if (_tempTimers.TryGetValue(key, out var existing)) { existing.Dispose(); _tempTimers.Remove(key); }
-        // Cap the timer to a sane max; if duration is negative it fires immediately.
+        if (_tempTimers.Remove(key, out var existing)) existing.Dispose();
         if (duration < TimeSpan.Zero) duration = TimeSpan.Zero;
 
-        var timer = new System.Threading.Timer(_ => OnEngineContext(() =>
+        System.Threading.Timer? timer = null;
+        timer = new System.Threading.Timer(_ => OnEngineContext(() =>
         {
-            try { UnblockApp(exePath); EventLog($"Temporary block expired: {displayName}"); }
-            catch { }
-            finally
-            {
-                _data.TempBlocks.Remove(key);
-                try { SaveStore(); } catch { }
-                if (_tempTimers.TryGetValue(key, out var t)) { t.Dispose(); _tempTimers.Remove(key); }
-            }
-        }), null, duration, System.Threading.Timeout.InfiniteTimeSpan);
+            // Already on its way here when the program was decided on again.
+            if (_tempTimers.GetValueOrDefault(key) != timer) return;
+            EndTimedBlock(exePath);
+            EventLog($"Temporary block expired: {displayName}");
+        }), null, System.Threading.Timeout.InfiniteTimeSpan, System.Threading.Timeout.InfiniteTimeSpan);
         _tempTimers[key] = timer;
+        timer.Change(duration, System.Threading.Timeout.InfiniteTimeSpan);
     }
 
     /// <summary>
@@ -5358,11 +5408,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
             string path = rule?.ExecutablePath ?? key;
             string name = rule?.DisplayName ?? System.IO.Path.GetFileName(key);
 
-            if (expiry <= now)
-            {
-                try { UnblockApp(path); } catch { }
-                _data.TempBlocks.Remove(key);
-            }
+            if (expiry <= now) EndTimedBlock(path);
             else
             {
                 ArmTempTimer(key, path, name, expiry - now);
@@ -5413,6 +5459,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
     /// <summary>The longest pause GunWall offers is 15 minutes; a saved one is never
     /// carried over for longer than this.</summary>
     public static readonly TimeSpan MaxPause = TimeSpan.FromHours(1);
+    private static readonly TimeSpan SnoozeRetry = TimeSpan.FromSeconds(30);
     private bool _snoozeChanging;
     private System.Threading.Timer? _snoozeTimer;
     private bool _wasStrictBeforeSnooze;
@@ -5466,8 +5513,18 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         if (!IsSnoozed) return;
         _snoozeChanging = true;
         try { if (_wasStrictBeforeSnooze && !StrictMode) SetStrictMode(true); }
-        catch { }
+        catch (Exception ex) { DiagnosticLog.LogException("EndSnooze", ex); }
         finally { _snoozeChanging = false; }
+        if (_wasStrictBeforeSnooze && !StrictMode)
+        {
+            // Not back: the pause goes on until it is (0.99.272). Forgotten here, protection
+            // stayed off for good while the log said that it had resumed.
+            SnoozeUntil = DateTime.Now.Add(SnoozeRetry);
+            ArmSnoozeTimer(SnoozeRetry);
+            DiagnosticLog.Log("The pause is over, but protection could not be turned back on. Trying again in 30 seconds.");
+            RaiseProtectionChanged();
+            return;
+        }
         IsSnoozed = false;
         SnoozeUntil = default;
         _snoozeTimer?.Dispose();
@@ -5525,20 +5582,12 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
             return $"Pause carried over: protection returns at {SnoozeUntil:HH:mm:ss}.";
         }
         bool restore = _data.SnoozeRestoresProtection && !StrictMode;
-        _data.SnoozeUntilUtc = null;
-        _data.SnoozeRestoresProtection = false;
-        if (restore)
-        {
-            _snoozeChanging = true;
-            try { SetStrictMode(true); }    // saves the store
-            finally { _snoozeChanging = false; }
-            EventLog("Protection resumed");
-        }
-        else SaveStore();
-        RaiseProtectionChanged();
-        return restore
-            ? "The pause ended while GunWall was closed - protection is back ON."
-            : "The pause ended while GunWall was closed.";
+        IsSnoozed = true;
+        _wasStrictBeforeSnooze = restore;
+        EndSnooze();
+        return !restore ? "The pause ended while GunWall was closed."
+            : StrictMode ? "The pause ended while GunWall was closed - protection is back ON."
+            : "The pause ended while GunWall was closed, but protection could not be turned on yet.";
     }
 
     /// <summary>Records the choice only (0.99.209). The startup task belongs to the
@@ -5622,13 +5671,13 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         _store.Export(_data, System.IO.Path.Combine(ProfilesFolder, safe + ".json"));
     }
 
-    /// <summary>Loads a named profile as the active configuration.</summary>
-    public int LoadProfile(string name)
+    /// <summary>The file of a named profile, to be previewed and then imported as text (0.99.271).</summary>
+    public string ProfilePath(string name)
     {
         string path = System.IO.Path.Combine(ProfilesFolder, SanitizeName(name) + ".json");
         if (!System.IO.File.Exists(path))
             throw new System.IO.FileNotFoundException("That profile no longer exists.");
-        return ImportProfile(path);
+        return path;
     }
 
     public void DeleteProfile(string name)
@@ -6211,13 +6260,13 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         return list;
     }
 
-    /// <summary>Restores a backup as the active configuration.</summary>
-    public int RestoreBackup(string name)
+    /// <summary>The file of a backup, as <see cref="ProfilePath"/>.</summary>
+    public string BackupPath(string name)
     {
         string path = System.IO.Path.Combine(BackupsFolder, SanitizeName(name) + ".json");
         if (!System.IO.File.Exists(path))
             throw new System.IO.FileNotFoundException("That backup no longer exists.");
-        return ImportProfile(path);
+        return path;
     }
 
     private void PruneBackups()
@@ -6234,12 +6283,29 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         catch { }
     }
 
+    private const int MaxProfileSize = 16 * 1024 * 1024;
+
+    /// <summary>A profile file's text, for the preview and then for the import.</summary>
+    public static string ReadProfileFile(string path)
+    {
+        if (new System.IO.FileInfo(path).Length > MaxProfileSize) throw new System.IO.InvalidDataException("This file is too large to be a GunWall profile.");
+        return System.IO.File.ReadAllText(path);
+    }
+
+    /// <summary>What importing this text would change here (0.99.271). Changes nothing.</summary>
+    public List<ProfileChange> PreviewProfile(string json)
+    {
+        var file = RuleStore.Parse(json);
+        if (!System.IO.File.Exists(CustomListCopyPath)) file.CustomBlocklistPath = "";   // as ImportProfile does
+        lock (_dataLock) return ProfilePreview.Compare(_data, file, DateTime.UtcNow);
+    }
+
     /// <summary>A profile import sent as the file's text (0.99.208): the window
     /// reads the file it was given and the service never opens a path chosen by
     /// a caller.</summary>
     public int ImportProfileJson(string json)
     {
-        if (json.Length > 16 * 1024 * 1024) throw new System.IO.InvalidDataException("profile is too large");
+        if (json.Length > MaxProfileSize) throw new System.IO.InvalidDataException("profile is too large");
         string tmp = ProfilePaths.FileIn("import.tmp.json");
         System.IO.File.WriteAllText(tmp, json);
         try { return ImportProfile(tmp); }

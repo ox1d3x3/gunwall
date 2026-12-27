@@ -7,7 +7,7 @@
 
 </div>
 
-# GunWall 0.99.269 — public beta
+# GunWall 0.99.273 — public beta
 
 A zero-trust application firewall for Windows 11, built on the Windows Filtering
 Platform. Free, MIT-licensed, no telemetry.
@@ -16,8 +16,8 @@ Platform. Free, MIT-licensed, no telemetry.
 
 | File | Use |
 |---|---|
-| `GunWall-0.99.269-setup.exe` | **Recommended.** Installs, upgrades in place keeping your rules, and its uninstaller removes every GunWall filter before deleting anything |
-| `GunWall-0.99.269-setup.exe.sig` | Signature for GunWall's own updater. You do not need it |
+| `GunWall-0.99.273-setup.exe` | **Recommended.** Installs, upgrades in place keeping your rules, and its uninstaller removes every GunWall filter before deleting anything |
+| `GunWall-0.99.273-setup.exe.sig` | Signature for GunWall's own updater. You do not need it |
 | `GunWall.exe` | Portable. Create `portable.txt` beside it to keep the data next to the executable |
 
 Each release lists the SHA-256 of every file. Check yours with
@@ -31,7 +31,15 @@ this version first writes to them it saves the profile as
 saved by an earlier version is encrypted on first start; an older build started
 afterwards cannot read it and needs the key entered again.
 
-## New in 0.99.235 to 0.99.269
+If **Block file sharing (SMB)** or **Block NetBIOS** is on, other devices can no longer open
+folders shared by this PC: until 0.99.270 these rules stopped only connections made by this PC.
+Turn the rule off on the Rules page if you share folders. **Block inbound Remote Desktop** now
+works too, so turn it off before updating a PC you reach by Remote Desktop.
+
+A saved custom rule whose port is outside 1 to 65535 is not applied any more. Delete it on the Rules
+page and add it again with the right port.
+
+## New in 0.99.235 to 0.99.273
 
 - A live **Traffic map**: countries shaded by the data exchanged with them, a line to
   each busy country with download and upload streaks moving along it, and a hover
@@ -56,6 +64,10 @@ afterwards cannot read it and needs the key entered again.
 - **Upload alerts**: a notice when a program sends far more to the internet than it normally
   does, also while the window is closed. Off until you switch it on in Settings; quiet for the
   first 7 days while it learns.
+- **Import preview**: importing a profile, restoring a backup or loading a saved profile first shows
+  what would change, with everything that makes protection looser marked.
+- **Rules that also hold for incoming connections**: the Remote Desktop, file sharing, NetBIOS
+  and Telnet blocks, the IP blocklist, country rules and a program's network blocks.
 - **Site blocked**: a notice that names the site and the list when one of GunWall's lists is why a
   page does not open, with a button to allow it. Off until you switch it on in Settings.
 - **Home and public networks**: on a network that is not your home, nobody else on it can

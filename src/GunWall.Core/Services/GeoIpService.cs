@@ -163,7 +163,7 @@ public sealed class GeoIpService
         catch { return; }   // the service is away: asked again next time
         lock (_remoteGate)
         {
-            if (_remoteCache.Count > RemoteCacheMax) { _remoteCache.Clear(); _remoteMissAt.Clear(); }
+            if (_remoteCache.Count + _remoteMissAt.Count > RemoteCacheMax) { _remoteCache.Clear(); _remoteMissAt.Clear(); }
             for (int i = 0; i < ask.Count && i < got.Count; i++)
             {
                 if (got[i].HasData) { _remoteCache[ask[i]] = got[i]; _remoteMissAt.Remove(ask[i]); }
@@ -738,6 +738,7 @@ public sealed class GeoIpService
                 _apiRetryAt[ip] = Environment.TickCount64 + 30_000; return;
             }
             string body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+            if (_apiCache.Count + _apiRetryAt.Count > RemoteCacheMax) { _apiCache.Clear(); _apiRetryAt.Clear(); }
             _apiCache[ip] = ParseApiJson(body);                  // cache the answer (incl. "no data")
             System.Threading.Interlocked.Increment(ref _apiOkCount);
             _apiRetryAt.TryRemove(ip, out _);

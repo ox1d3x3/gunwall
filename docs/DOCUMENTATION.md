@@ -383,7 +383,8 @@ Your own rules. Each matches on any combination of:
 - **Direction** — outbound or inbound
 - **Protocol** — TCP, UDP, or any
 - **Remote address** — an IPv4 address or subnet (e.g. `192.168.1.0/24`), or blank for all
-- **Port** and **local port**
+- **Port** (on the other side) and **local port** (on this PC), 1 to 65535. For an inbound rule use
+  the **local port**: it is the one others connect to, such as 3389 for Remote Desktop
 - **When** — always, or only at some days and times (see [Hours](#hours)). The rule exists only
   at these times: *Waiting until 16:00*, then *Active until 21:30*
 
@@ -396,7 +397,10 @@ A curated library of common firewall policies. With protection on, each applies 
 
 - **Stealth mode** — makes the machine quieter to port scans
 - **Block all inbound connections** — outbound still works
-- **Block file sharing (SMB)**, **NetBIOS**, **Telnet**, **inbound Remote Desktop**
+- **Block file sharing (SMB)**, **NetBIOS**, **Telnet** — in both directions: this PC cannot open
+  folders on other devices, and they cannot open folders shared by this PC
+- **Block inbound Remote Desktop** — nobody can connect to this PC with it; connecting from this PC
+  to another still works
 - **Allow common services** — Windows Update delivery, IPv6 transition protocols
 - **Secure baseline** — applies a sensible set in one click
 
@@ -406,7 +410,8 @@ which is a useful sanity check.
 ### IP blocklist
 
 Paste IPv4 addresses or subnets, one per line, to block them outright for every
-application.
+application, in both directions. Other lines are not added; they stay in the box so that you
+can correct them.
 
 ---
 
@@ -884,6 +889,11 @@ again.
   read every rule and setting as one file. What belongs to this PC, such as a waiting
   update or its DNS servers, is not taken from the file. The new rules are in force at
   once, also when a saved profile is loaded or a backup restored
+- **Before anything changes** — Import, Load and Restore open a window that lists what would change:
+  protection, programs, rules, blocklists and other settings. A warning sign marks a change that can
+  let through what is stopped now. A setting GunWall cannot judge by itself, such as another DNS
+  server, is marked too. **Cancel**, Enter and Esc leave everything as it is. The VirusTotal key is
+  listed only as added, replaced or removed. There is no undo: use **Back up now** first
 - **Profiles** — save every rule **and setting** under a name (e.g. Home, Work,
   Travel) and switch between them
 - **Rule profiles** — save only your per-app allow/block decisions under a name
@@ -896,7 +906,8 @@ again.
   blocklists and app decisions, which also turns protection off. Your settings,
   notes, colours, saved profiles, VirusTotal key and custom blocklist path are kept
 - **Reset settings to defaults** — preferences only; history recording stops, and the upload alerts are
-  switched off, which deletes what they learned. **Your rules, blocklists and recorded history are kept**
+  switched off, which deletes what they learned. **Your rules, blocklists and recorded history are kept**,
+  and so are a running snooze, the DNS provider in use, the start with Windows and the active rule profile
 
 ---
 
@@ -1147,6 +1158,11 @@ Only one copy runs. Starting it again brings the running window forward.
 Yes. Before a new version first writes to your profile, it saves a copy as
 `rules.pre-<old version>.json` in the data folder. To go back, close GunWall from the
 tray, copy that file over `rules.json`, and start GunWall again.
+
+**What does "Another program is holding GunWall's profile" mean?**
+`rules.json` is locked, usually by a backup or a virus scan. Your rules are safe. If GunWall was filtering before, the filters stay in
+force; after a restart of Windows, filtering begins when the file is let go. Choose **Try again** after a
+moment, or restart the PC. The background service tries again by itself.
 
 **Where is my VirusTotal key kept?**
 In the profile, encrypted with Windows DPAPI so that only this computer can read

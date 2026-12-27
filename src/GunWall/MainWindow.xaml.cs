@@ -193,6 +193,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     public MainWindow()
     {
+        // The first list of processes is the slow part of the first data, and needs no window (0.99.270).
+        _ = Task.Run(() => { try { _processes.SnapshotProcesses(); } catch { } });
         InitializeComponent();
         if (_remote is not null)
         {
@@ -324,7 +326,19 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         // being fixed. EnsureSettingsLoaded() is idempotent, so this costs one
         // file read and Initialize() still owns everything else.
         if (!Remote) ClaimEngine();
-        _firewall.EnsureSettingsLoaded();
+        while (true)
+        {
+            try { _firewall.EnsureSettingsLoaded(); break; }
+            catch (ProfileInUseException ex)
+            {
+                Services.DiagnosticLog.Log("Startup: " + ex.Message + " Asking whether to try again.");
+                if (ThemedMessageBox.Show("Another program is holding GunWall's profile, so GunWall cannot read your rules.\n\n"
+                        + "Your rules are safe and nothing was changed. A backup or a virus scan usually lets go after a moment. "
+                        + "If this does not end, restart the PC.",
+                        "GunWall", MessageBoxButton.YesNo, MessageBoxImage.Warning, "Try again", "Exit") != MessageBoxResult.Yes)
+                    Environment.Exit(0);
+            }
+        }
         _ = Task.Run(() => Services.KnownFiles.Load(KnownFilesPath));   // publishers from last time, until checked again
         // Timed work (temporary-block expiry, the end of a pause) runs here on the
         // UI thread, where every other engine call runs - not on the thread pool.
@@ -537,7 +551,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             StartUpdateCheckLoop();
             _ = OfferFirstRunDownloadsAsync();
 
-            AboutText.Text = $"GunWall v0.99.269 - free, open-source, no telemetry. " +
+            AboutText.Text = $"GunWall v0.99.273 - free, open-source, no telemetry. " +
                              $"Your profile is saved at: {_firewall.ProfileFolder}";
 
             // Try event-driven detection (kernel net events). If it starts, it
@@ -3457,20 +3471,20 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             string protocol = ((ComboBoxItem)RuleProtocol.SelectedItem)?.Content?.ToString() ?? "Any";
             string addr = RuleAddress.Text?.Trim() ?? "";
             int port = 0;
-            if (!string.IsNullOrWhiteSpace(RulePort.Text) && !int.TryParse(RulePort.Text.Trim(), out port))
+            if (!string.IsNullOrWhiteSpace(RulePort.Text) && (!int.TryParse(RulePort.Text.Trim(), out port) || port is < 1 or > 65535))
             {
-                ThemedMessageBox.Show("Port must be a number (or blank for any).", "GunWall",
+                ThemedMessageBox.Show("Port must be a number from 1 to 65535 (or blank for any).", "GunWall",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
             int localPort = 0;
-            if (!string.IsNullOrWhiteSpace(RuleLocalPort.Text) && !int.TryParse(RuleLocalPort.Text.Trim(), out localPort))
+            if (!string.IsNullOrWhiteSpace(RuleLocalPort.Text) && (!int.TryParse(RuleLocalPort.Text.Trim(), out localPort) || localPort is < 1 or > 65535))
             {
-                ThemedMessageBox.Show("Local port must be a number (or blank for any).", "GunWall",
+                ThemedMessageBox.Show("Local port must be a number from 1 to 65535 (or blank for any).", "GunWall",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
-            if (!string.IsNullOrEmpty(addr) && !IsValidIpOrCidr(addr))
+            if (!string.IsNullOrEmpty(addr) && !FirewallManager.IsFilterableBlocklistEntry(addr))
             {
                 ThemedMessageBox.Show("Address must be a valid IPv4 (e.g. 1.2.3.4) or subnet " +
                     "(e.g. 192.168.1.0/24), or blank for any.", "GunWall",
@@ -3536,34 +3550,21 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
     }
 
-    /// <summary>Accepts a bare IPv4 or IPv4/prefix CIDR (e.g. 10.0.0.0/8).</summary>
-    private static bool IsValidIpOrCidr(string s)
-    {
-        int slash = s.IndexOf('/');
-        string ipPart = slash >= 0 ? s[..slash] : s;
-        if (!System.Net.IPAddress.TryParse(ipPart, out var ip) ||
-            ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
-            return false;
-        if (slash >= 0)
-        {
-            if (!int.TryParse(s[(slash + 1)..], out int prefix) || prefix is < 0 or > 32)
-                return false;
-        }
-        return true;
-    }
-
     private void AddBlocklist_Click(object sender, RoutedEventArgs e)
     {
         if (!RequireEngine()) return;
         try
         {
             var lines = (BlocklistInput.Text ?? "")
-                .Split('\n', StringSplitOptions.RemoveEmptyEntries);
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var notUsable = lines.Where(l => !l.StartsWith('#') && !FirewallManager.IsFilterableBlocklistEntry(l)).ToList();
             int n = _firewall.AddToBlocklist(lines);
-            BlocklistInput.Clear();
+            BlocklistInput.Text = string.Join(Environment.NewLine, notUsable);   // left to correct
             RefreshRulesList();
-            ThemedMessageBox.Show($"Added {n} address(es) to the blocklist." + NotYet, "GunWall",
-                MessageBoxButton.OK, MessageBoxImage.Information);
+            ThemedMessageBox.Show($"Added {n} address(es) to the blocklist." + (n > 0 ? NotYet : "")
+                + (notUsable.Count == 0 ? "" : $"\n\n{notUsable.Count} line(s) not added - only IPv4 addresses and subnets, such as 203.0.113.0/24, can be blocked here:\n"
+                    + string.Join("\n", notUsable.Take(5).Select(l => l.Length > 60 ? l[..60] + "..." : l)) + (notUsable.Count > 5 ? "\n..." : "")),
+                "GunWall", MessageBoxButton.OK, notUsable.Count == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
         }
         catch (Exception ex) { ShowError(ex); }
     }
@@ -8270,7 +8271,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 app.ExecutablePath, app.Name, TimeSpan.FromMinutes(minutes)));
             RebuildAppsList();
             ThemedMessageBox.Show($"{app.Name} is blocked until {until:t}. It will be unblocked " +
-                "automatically (or stays blocked if you close GunWall before then)." + NotYet,
+                "automatically." + NotYet,
                 "GunWall", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex) { ShowError(ex); }
@@ -9845,14 +9846,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             if (BackupStatus != null) BackupStatus.Text = "Select a backup to restore.";
             return;
         }
-        var ask = ThemedMessageBox.Show(
-            "Restore this backup? It replaces your current rules and settings.",
-            "Restore backup", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
-        if (ask != MessageBoxResult.OK) return;
         try
         {
+            if (ReviewProfile(_engineLocal.BackupPath(name), $"Restore the backup of {item.Content}?", "Restore") is not { } json) return;
             int n = 0;
-            await OffWindow(() => n = _firewall.RestoreBackup(name));
+            await OffWindow(() => n = _firewall.ImportProfileJson(json));
             RefreshAfterProfileChange();
             if (BackupStatus != null) BackupStatus.Text = $"Restored ({n} app rules).";
         }
@@ -9880,8 +9878,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         try
         {
+            if (ReviewProfile(_engineLocal.ProfilePath(name), $"Load \"{name}\"?", "Load") is not { } json) return;
             int n = 0;
-            await OffWindow(() => n = _firewall.LoadProfile(name));
+            await OffWindow(() => n = _firewall.ImportProfileJson(json));
             RefreshAfterProfileChange();
             if (ProfileStatus != null) ProfileStatus.Text = $"Loaded '{name}' ({n} rules).";
         }
@@ -10559,13 +10558,19 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         catch (Exception ex) { ShowError(ex); }
     }
 
+    /// <summary>Shows what a profile changes (0.99.271): its text when the user goes on, null when
+    /// not. That text is what is imported, so nothing can be put in its place after the preview;
+    /// and the service never opens a path chosen by a caller.</summary>
+    private string? ReviewProfile(string path, string question, string action)
+    {
+        string json = FirewallManager.ReadProfileFile(path);
+        if (Remote) _engineLocal.ReloadStoreFromDisk();   // the profile as the service has it now
+        var preview = new ImportPreviewWindow(ShownName.Safe(question), action, _engineLocal.PreviewProfile(json)) { Owner = this };
+        return preview.ShowDialog() == true ? json : null;
+    }
+
     private async void ImportProfile_Click(object sender, RoutedEventArgs e)
     {
-        var answer = ThemedMessageBox.Show(
-            "Importing replaces your current rules and settings with the file's. Continue?",
-            "GunWall", MessageBoxButton.YesNo, MessageBoxImage.Warning);
-        if (answer != MessageBoxResult.Yes) return;
-
         var dlg = new OpenFileDialog
         {
             Title = "Import GunWall profile",
@@ -10574,10 +10579,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (dlg.ShowDialog() != true) return;
         try
         {
-            // The service never opens a path chosen by a caller: it gets the text.
+            if (ReviewProfile(dlg.FileName, $"Import \"{dlg.SafeFileName}\"?", "Import") is not { } json) return;
             int count = 0;
-            await OffWindow(() => count = Remote ? _firewall.ImportProfileJson(System.IO.File.ReadAllText(dlg.FileName))
-                                                 : _firewall.ImportProfile(dlg.FileName));
+            await OffWindow(() => count = _firewall.ImportProfileJson(json));
             RefreshAfterProfileChange();
             ThemedMessageBox.Show($"Imported {count} rule(s).", "GunWall",
                 MessageBoxButton.OK, MessageBoxImage.Information);

@@ -2686,7 +2686,7 @@
                             <StackPanel Margin="0,0,8,0">
                                 <TextBlock Text="Local port" Style="{StaticResource Muted}" Margin="2,0,0,3" />
                                 <TextBox x:Name="RuleLocalPort" AutomationProperties.Name="Local port" Width="74" MinHeight="33"
-                                         VerticalContentAlignment="Center" ToolTip="Local port on this PC (blank = any)" />
+                                         VerticalContentAlignment="Center" ToolTip="Local port on this PC (blank = any). For an inbound rule this is the port others connect to, such as 3389 for Remote Desktop." />
                             </StackPanel>
                             <StackPanel Margin="0,0,8,0">
                                 <TextBlock Text="When" Style="{StaticResource Muted}" Margin="2,0,0,3" />
@@ -3677,7 +3677,7 @@
                         <StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                                 <TextBlock Text="PROFILE (RULES BACKUP)" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
-                                <gw:InfoTip Text="Export all your rules and settings to a file, or import them on another machine." />
+                                <gw:InfoTip Text="Export all your rules and settings to a file, or import them on another machine. An import first shows what it would change." />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal">
                                 <Button Content="Export profile" Style="{StaticResource ActionButton}"
@@ -3782,7 +3782,7 @@
                         <StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                                 <TextBlock Text="PROFILES" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
-                                <gw:InfoTip Text="Save the current rules and settings as a named profile, then switch between profiles (e.g. Home, Work, Travel)." />
+                                <gw:InfoTip Text="Save the current rules and settings as a named profile, then switch between profiles (e.g. Home, Work, Travel). Load first shows what it would change." />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                                 <ComboBox x:Name="ProfilesCombo" AutomationProperties.Name="Saved profile" Width="200" Margin="0,0,8,0" />
@@ -3806,7 +3806,7 @@
                         <StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                                 <TextBlock Text="BACKUPS" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
-                                <gw:InfoTip Text="Versioned snapshots of your rules and settings. Restore points let you roll back if a change goes wrong. The newest 15 are kept." />
+                                <gw:InfoTip Text="Versioned snapshots of your rules and settings. Restore points let you roll back if a change goes wrong. Restore first shows what it would change. The newest 15 are kept." />
                             </StackPanel>
                             <CheckBox x:Name="AutoBackupCheck" Content="Automatically back up on each launch"
                                       Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,10"

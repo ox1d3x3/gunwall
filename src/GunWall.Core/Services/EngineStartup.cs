@@ -36,6 +36,14 @@ public static class EngineStartup
         // and is not optional.
         int restored = fw.RestoreFilteringIfLost();
 
+        // Filters outlive an update without a restart, and those made before 0.99.270 are
+        // wrong for arriving connections: made again from the saved rules.
+        if (restored == 0 && fw.StrictMode && Version.TryParse(fw.UpgradedFrom, out var from) && from < new Version(0, 99, 270))
+        {
+            restored = fw.RepairFiltering();
+            DiagnosticLog.Log($"Upgrade: {restored} filter(s) made again, for the corrected rules on arriving connections.");
+        }
+
         // The repair rebuilds the self-permit and service blocks with everything
         // else. Refreshing them at the same time installed the self-permit twice -
         // the constant "4 superseded" in every restart log - and raced the repair

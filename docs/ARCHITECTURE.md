@@ -146,6 +146,7 @@ the icon cache (`Services/IconService.cs`) are in `src/GunWall`; the rest are in
 | `Services/DnsEventMonitorService.cs` | Passive ETW observer of the Windows DNS client; records answers without intercepting them. |
 | `Services/AppUsageService.cs`, `NetworkStatsService.cs` | Usage history and traffic attribution. |
 | `Services/RuleStore.cs` | JSON persistence of every rule and setting. |
+| `Services/ProfilePreview.cs` | What importing a profile would change (0.99.271): compares two profiles and changes nothing. It runs in the window, which then sends the service the text it previewed. A new setting is shown unless `LeftOut` names it. |
 | `Services/UiPrefs.cs` | Per-user UI preferences (`%AppData%\GunWall\ui.json`): theme, zoom, tray, notifications, colours. Copied from the profile once; Local on `IEngine`, so the window answers them itself and the service never sees them. |
 | `Services/DiagnosticLog.cs` | Always-on log with a deduplicating in-memory error buffer. |
 | `Services/SignatureService.cs`, `HashService.cs` | Authenticode verification and SHA-256 hashing, cached per version of a file (path, size, write time). `KnownFiles.cs` keeps the last results for display between starts; no decision reads it. |
@@ -180,7 +181,8 @@ terminating match ends evaluation. The ordering, from the top:
 
 | Weight | Purpose |
 |--------|---------|
-| `0x0F` | Infrastructure permits (loopback, core networking) |
+| Highest 64-bit value | A program's **Block device-local** (0.99.270): it has to outrank the loopback permit |
+| `0x0F` | Loopback permit |
 | `0x0E` | Lockdown |
 | `0x0C` | Block rules - per-app and custom |
 | `0x0B` | Allow rules - per-app, custom, and GunWall's own self-permit |
@@ -190,8 +192,11 @@ While protection is off, `WfpEngine` installs nothing but lockdown: every method
 filters first asks `ProtectionOn` (0.99.264). The rules are recorded, and turning protection on
 installs them from the store.
 
-Lockdown deliberately sits *below* infrastructure permits so that "block
+Lockdown deliberately sits *below* the loopback permit so that "block
 everything" cannot hard-lock the local stack.
+
+A rule on a service's port names the remote port on the connect layers and the local port on the
+receive/accept layers (`WfpEngine.PortsFor`). Address blocks are installed on both.
 
 ### Layer coverage
 

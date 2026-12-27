@@ -758,7 +758,7 @@ public partial class App : Application
             _recoveryLock ??= EngineOwnership.WaitAcquire(ProfilePaths.FileIn(EngineOwnership.LockFileName), TimeSpan.FromSeconds(10));
 
             fw = new FirewallManager();
-            fw.Initialize();
+            InitializeForRecovery(fw, Say);
 
             // One implementation, shared with the Remove all GunWall filtering
             // button. The loop lives in FirewallManager.PurgeSublayer so the
@@ -793,6 +793,20 @@ public partial class App : Application
             return 1;
         }
         finally { try { fw?.Dispose(); } catch { } }
+    }
+
+    /// <summary>Recovery goes on without a profile that another program holds (0.99.273):
+    /// it finds the filters in Windows, and leaves the file as it is.</summary>
+    private static void InitializeForRecovery(FirewallManager fw, Action<string> say)
+    {
+        try { fw.Initialize(); }
+        catch (ProfileInUseException ex)
+        {
+            fw.ReadOnlyStore = true;
+            DiagnosticLog.Log("Recovery without the profile: " + ex.Message);
+            say("  Another program is holding GunWall's profile. Going on without it: your rules are kept,");
+            say("  and protection turns on again the next time GunWall starts if it was on.");
+        }
     }
 
     private static int RunEmergencyUnblock()
@@ -840,7 +854,7 @@ public partial class App : Application
             _recoveryLock ??= EngineOwnership.WaitAcquire(ProfilePaths.FileIn(EngineOwnership.LockFileName), TimeSpan.FromSeconds(10));
 
             fw = new FirewallManager();
-            fw.Initialize();
+            InitializeForRecovery(fw, Say);
             // Filters only. ClearStore() is deliberately NOT called here.
             //
             // The uninstaller runs this from InitializeUninstall, BEFORE it asks

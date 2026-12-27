@@ -198,7 +198,6 @@ public interface IEngine
     [EngineAccess(Access.Read)] List<string> ListProfiles();
     [EngineAccess(Access.Local)] void LoadCategoryColors();
     [EngineAccess(Access.Local)] void LoadGeoIp();
-    [EngineAccess(Access.Loosen)] int LoadProfile(string name);
     [EngineAccess(Access.Read)] bool LockdownEngaged { get; }
     [EngineAccess(Access.Preference)] void MarkFirstRunComplete(bool freshInstall = true);
     [EngineAccess(Access.Read)] int MaxLogEntries { get; }
@@ -226,7 +225,6 @@ public interface IEngine
     [EngineAccess(Access.Loosen)] bool RemoveCustomRule(string id);
     [EngineAccess(Access.Loosen)] void RemoveEntityRule(string id);
     [EngineAccess(Access.Loosen)] int ResetSettingsToDefaults();
-    [EngineAccess(Access.Loosen)] int RestoreBackup(string name);
     [EngineAccess(Access.Read)] bool ReviewWindowPending { get; }
     [EngineAccess(Access.Read)] IEnumerable<string> RuleProfileNames { get; }
     [EngineAccess(Access.ReadProfile)] string RulesetFingerprint { get; }

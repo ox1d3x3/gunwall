@@ -15,6 +15,88 @@ All notable changes to GunWall are recorded here. Format follows
 
 ---
 
+## [0.99.273] — 2026-12-26
+
+### Security
+- When another program held the profile open while GunWall started, GunWall ran without rules and with
+  protection off, and could replace the saved rules with an empty profile. It now leaves the filters
+  that are in Windows as they are and starts only with your rules: the background service tries again
+  every 30 seconds, and the window says what is wrong and offers **Try again**. If the profile is held
+  while Windows starts, filtering begins when it is let go.
+
+---
+
+## [0.99.272] — 2026-12-26
+
+### Security
+- When protection could not be turned back on after a pause, GunWall reported it as resumed and it
+  stayed off. The pause now continues and GunWall tries again every 30 seconds.
+- **Reset settings to defaults** during a pause no longer leaves protection off after a restart.
+- A profile that another program holds open for a moment, such as a backup or a virus scan, is waited
+  for. Before, GunWall could start without rules and with protection off.
+- The profile is written to the disk completely before it replaces the old one, so that a power cut
+  cannot damage it.
+- An allow for one hour or until the program closes keeps its end when the program updates itself.
+  Before, it became permanent.
+
+### Fixed
+- **Block** or **Allow** after a timed block no longer ends when the time of the old block is over.
+- **Undo** brings back a timed block with its end, and the end of a timed block follows an updated
+  program.
+- **Mute** on a program without a rule allows it. It was listed as allowed and stayed blocked.
+- **Allow** on an allowed program while protection is off no longer removes its rule.
+- The **IP blocklist** lists only what it blocks. Lines that are not IPv4 addresses or subnets are
+  named and stay in the box to correct.
+- **Reset settings to defaults** no longer forgets the DNS provider in use, the start with Windows,
+  the active rule profile and a downloaded update.
+- The reason of a blocked connection names a timed block and its end.
+
+### Changed
+- Adding many addresses to the IP blocklist is much faster: checking 20,000 for duplicates took
+  about a second.
+
+---
+
+## [0.99.271] — 2026-12-26
+
+### Added
+- **Import preview**: **Import profile**, **Restore** and **Load** first list what would change in
+  protection, programs, rules, blocklists and other settings. Changes that make protection looser
+  come first and are marked. Nothing changes until you confirm, and **Cancel** is the default.
+
+### Changed
+- **Load** no longer replaces every rule and setting without asking.
+- A file that is not a GunWall profile, or is damaged, is refused with a plain message.
+
+---
+
+## [0.99.270] — 2026-12-26
+
+### Security
+- **Block inbound Remote Desktop** had no effect, and **Block file sharing (SMB)**, **Block NetBIOS**
+  and **Block Telnet** stopped only connections made by this PC. They now stop other devices from
+  connecting to it. With SMB or NetBIOS blocked, other devices can no longer open folders shared by
+  this PC.
+- The **IP blocklist**, the country, network and access rules, and **Block local network** and
+  **Block Internet** of a program now also stop connections that come in from these addresses.
+  Before, only outgoing ones were stopped.
+- **Block device-local (loopback)** of a program had no effect.
+- **Block Internet** also covers IPv6-only networks that reach IPv4 sites by translation (NAT64).
+- A port above 65535 in a custom rule became another port, and a negative one became every port.
+  The form now accepts 1 to 65535 only. A rule with an unknown protocol is not applied, instead of
+  applying to every protocol.
+- After an update the corrected rules are in force without a restart. Country, network and access
+  blocks made earlier stop incoming connections from the next restart on.
+
+### Fixed
+- Programs on a volume whose number begins with that of another (12 and 1) were shown on the wrong
+  drive. A drive connected while GunWall runs is recognised.
+
+### Changed
+- The first list of programs is ready sooner after GunWall opens.
+
+---
+
 ## [0.99.269] — 2026-12-26
 
 ### Security

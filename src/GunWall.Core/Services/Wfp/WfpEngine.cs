@@ -224,34 +224,12 @@ public sealed class WfpEngine : IDisposable
         }
     }
 
-    // Infrastructure ranges that MUST stay reachable for the network to work:
-    // loopback, DHCP, link-local, private LANs, CGNAT, multicast/broadcast.
-    // Without permitting these, "block everything" also blocks DNS, DHCP renewal
-    // and local network discovery — i.e. it kills the internet. (IPv4 here;
-    // loopback + IPv6 link-local are handled by the loopback flag + ICMPv6.)
-    private static readonly (string Cidr, byte Prefix)[] InfraV4 =
-    {
-        ("0.0.0.0", 8),       // this network / DHCP
-        ("10.0.0.0", 8),      // private
-        ("100.64.0.0", 10),   // CGNAT
-        ("127.0.0.0", 8),     // loopback
-        ("169.254.0.0", 16),  // link-local
-        ("172.16.0.0", 12),   // private
-        ("192.168.0.0", 16),  // private
-        ("224.0.0.0", 4),     // multicast
-        ("240.0.0.0", 4),     // reserved/broadcast
-        ("255.255.255.255", 32),
-    };
-
     /// <summary>
     /// Engages strict (whitelist) mode the correct way, inside a single WFP
     /// transaction so the whole rule set is applied atomically (all-or-nothing,
     /// no half-applied state that could wedge the network):
     ///   1. Permit loopback (flag-based) at highest importance.
-    ///   2. Permit core infrastructure ranges (DHCP/LAN/multicast) so the
-    ///      network keeps functioning.
-    ///   3. Permit DNS (port 53) so name resolution works for allowed apps.
-    ///   4. Add a block-all default at the LOWEST weight.
+    ///   2. Add a block-all default at the LOWEST weight.
     /// Each individual permit is best-effort: if one optional permit can't be
     /// added on a given OS, we log and continue rather than abort the takeover.
     /// The block-all is mandatory — if it fails, the whole transaction aborts.
@@ -671,10 +649,7 @@ public sealed class WfpEngine : IDisposable
     ///   block_inbound  - block all inbound connections (RECV_ACCEPT v4+v6)
     ///   block_ipv6     - block all IPv6 (connect + accept v6)
     ///   block_forwarding - block routed/transit traffic (IPFORWARD v4+v6)
-    ///   block_smb      - block TCP 445 (file sharing) both directions
-    ///   block_netbios  - block TCP/UDP 137-139 both directions
-    ///   block_rdp_in   - block inbound TCP 3389 (remote desktop)
-    ///   block_telnet   - block TCP 23
+    /// Rules on a port (SMB, NetBIOS, Remote Desktop, Telnet) are AddServiceRule's.
     /// </summary>
     public List<ulong> AddSystemRule(string key)
     {
@@ -716,24 +691,6 @@ public sealed class WfpEngine : IDisposable
                     uint loopbackFlags = FWP_CONDITION_FLAG_IS_LOOPBACK | FWP_CONDITION_FLAG_IS_APPCONTAINER_LOOPBACK;
                     TryAdd(ids, () => AddIcmpErrorBlock(FWPM_LAYER_OUTBOUND_ICMP_ERROR_V4, loopbackFlags, "Stealth: ICMP v4"));
                     TryAdd(ids, () => AddIcmpErrorBlock(FWPM_LAYER_OUTBOUND_ICMP_ERROR_V6, loopbackFlags, "Stealth: ICMP v6"));
-                    break;
-                case "block_smb":
-                    AddPortBlock(ids, 445, tcp: true, "Block SMB 445");
-                    break;
-                case "block_netbios":
-                    AddPortBlock(ids, 137, tcp: true, "Block NetBIOS 137");
-                    AddPortBlock(ids, 138, tcp: false, "Block NetBIOS 138");
-                    AddPortBlock(ids, 139, tcp: true, "Block NetBIOS 139");
-                    break;
-                case "block_rdp_in":
-                    // inbound only
-                    TryAdd(ids, () => BuildConditionedFilter(FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4,
-                        AppBlockWeight, FWP_ACTION_BLOCK, "TCP", "", 3389, "Block RDP inbound"));
-                    TryAdd(ids, () => BuildConditionedFilter(FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6,
-                        AppBlockWeight, FWP_ACTION_BLOCK, "TCP", "", 3389, "Block RDP inbound"));
-                    break;
-                case "block_telnet":
-                    AddPortBlock(ids, 23, tcp: true, "Block Telnet 23");
                     break;
             }
         }
@@ -789,21 +746,11 @@ public sealed class WfpEngine : IDisposable
         }
     }
 
-    // Block a remote port in both directions (outbound connect + inbound accept),
-    // and in both address families. Until 0.99.80 this was v4 only, so "Block
-    // NetBIOS", "Block Telnet" and "Block file sharing (SMB)" all left the IPv6
-    // path open while reporting themselves applied.
-    private void AddPortBlock(List<ulong> ids, int port, bool tcp, string name)
-    {
-        string proto = tcp ? "TCP" : "UDP";
-        foreach (var layer in new[]
-        {
-            FWPM_LAYER_ALE_AUTH_CONNECT_V4, FWPM_LAYER_ALE_AUTH_CONNECT_V6,
-            FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6,
-        })
-            TryAdd(ids, () => BuildConditionedFilter(layer,
-                AppBlockWeight, FWP_ACTION_BLOCK, proto, "", port, name));
-    }
+    /// <summary>Which end of a connection has the service's port: the other side when this PC
+    /// connects, this PC when somebody connects to it. Until 0.99.270 it was always the other side,
+    /// so "Block inbound Remote Desktop" matched only a caller that itself used port 3389.</summary>
+    internal static (int Remote, int Local) PortsFor(Guid layer, int port) =>
+        layer == FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4 || layer == FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6 ? (0, port) : (port, 0);
 
     /// <summary>
     /// Generic catalog-driven rule used by the curated system-rule library.
@@ -848,7 +795,10 @@ public sealed class WfpEngine : IDisposable
             int[] portList = (ports == null || ports.Length == 0) ? new[] { 0 } : ports;
             foreach (int port in portList)
                 foreach (var layer in layers)
-                    TryAdd(ids, () => BuildConditionedFilter(layer, weight, action, protocol, "", port, name));
+                {
+                    var (remote, local) = PortsFor(layer, port);
+                    TryAdd(ids, () => BuildConditionedFilter(layer, weight, action, protocol, "", remote, name, localPort: local));
+                }
         }
         catch (Exception ex)
         {
@@ -1314,110 +1264,13 @@ public sealed class WfpEngine : IDisposable
         finally { Marshal.FreeHGlobal(conds); }
     }
 
-    /// <summary>Permits an outbound/inbound IPv4 CIDR range at highest importance.</summary>
-    private ulong AddV4RangePermitFilter(Guid layer, string baseAddress, byte prefix)
-    {
-        var maskStruct = new FWP_V4_ADDR_AND_MASK
-        {
-            addr = IpToHost(baseAddress),
-            mask = prefix == 0 ? 0 : 0xFFFFFFFF << (32 - prefix)
-        };
-        IntPtr maskPtr = Marshal.AllocHGlobal(Marshal.SizeOf<FWP_V4_ADDR_AND_MASK>());
-        IntPtr condPtr = Marshal.AllocHGlobal(Marshal.SizeOf<FWPM_FILTER_CONDITION0>());
-        try
-        {
-            Marshal.StructureToPtr(maskStruct, maskPtr, false);
-            var cond = new FWPM_FILTER_CONDITION0
-            {
-                fieldKey = FWPM_CONDITION_IP_REMOTE_ADDRESS,
-                matchType = FWP_MATCH_EQUAL,
-                conditionValue = new FWP_CONDITION_VALUE0
-                {
-                    type = FWP_V4_ADDR_MASK,
-                    value = (ulong)maskPtr.ToInt64()
-                }
-            };
-            Marshal.StructureToPtr(cond, condPtr, false);
-
-            var filter = new FWPM_FILTER0
-            {
-                layerKey = layer,
-                subLayerKey = SublayerKey,
-                flags = FilterFlags,
-                weight = new FWP_VALUE0 { type = FWP_UINT8, value = InfraPermitWeight },
-                numFilterConditions = 1,
-                filterCondition = condPtr,
-                action = new FWPM_ACTION0 { type = FWP_ACTION_PERMIT },
-                displayData = new FWPM_DISPLAY_DATA0
-                {
-                    name = "GunWall Infrastructure",
-                    description = $"Permit {baseAddress}/{prefix}"
-                }
-            };
-
-            uint r = FwpmFilterAdd0(_engine, ref filter, IntPtr.Zero, out ulong id);
-            if (r != ERROR_SUCCESS) throw new WfpException(nameof(FwpmFilterAdd0), r);
-            return id;
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(condPtr);
-            Marshal.FreeHGlobal(maskPtr);
-        }
-    }
-
-    /// <summary>Permits a remote port (e.g. DNS 53) at highest importance.</summary>
-    private ulong AddRemotePortPermitFilter(Guid layer, ushort port)
-    {
-        IntPtr condPtr = Marshal.AllocHGlobal(Marshal.SizeOf<FWPM_FILTER_CONDITION0>());
-        try
-        {
-            var cond = new FWPM_FILTER_CONDITION0
-            {
-                fieldKey = FWPM_CONDITION_IP_REMOTE_PORT,
-                matchType = FWP_MATCH_EQUAL,
-                conditionValue = new FWP_CONDITION_VALUE0
-                {
-                    type = FWP_UINT16,
-                    value = port
-                }
-            };
-            Marshal.StructureToPtr(cond, condPtr, false);
-
-            var filter = new FWPM_FILTER0
-            {
-                layerKey = layer,
-                subLayerKey = SublayerKey,
-                flags = FilterFlags,
-                weight = new FWP_VALUE0 { type = FWP_UINT8, value = InfraPermitWeight },
-                numFilterConditions = 1,
-                filterCondition = condPtr,
-                action = new FWPM_ACTION0 { type = FWP_ACTION_PERMIT },
-                displayData = new FWPM_DISPLAY_DATA0
-                {
-                    name = "GunWall DNS Permit",
-                    description = $"Permit remote port {port}"
-                }
-            };
-
-            uint r = FwpmFilterAdd0(_engine, ref filter, IntPtr.Zero, out ulong id);
-            if (r != ERROR_SUCCESS) throw new WfpException(nameof(FwpmFilterAdd0), r);
-            return id;
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(condPtr);
-        }
-    }
-
     /// <summary>Converts a dotted IPv4 string to a host-order uint for WFP.</summary>
     private static uint IpToHost(string ip)
     {
-        var parts = ip.Split('.');
-        return ((uint)byte.Parse(parts[0]) << 24) |
-               ((uint)byte.Parse(parts[1]) << 16) |
-               ((uint)byte.Parse(parts[2]) << 8) |
-               byte.Parse(parts[3]);
+        var a = System.Net.IPAddress.Parse(ip);   // as the form reads it: "10.1" is 10.0.0.1
+        return a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
+            ? System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(a.GetAddressBytes())
+            : throw new FormatException("not an IPv4 address");
     }
 
     /// <summary>
@@ -1470,6 +1323,22 @@ public sealed class WfpEngine : IDisposable
         return ids;
     }
 
+    /// <summary>Null is every protocol, and only "Any" or nothing means that.</summary>
+    internal static byte? ProtocolNumber(string? protocol) => protocol?.ToUpperInvariant() switch
+    {
+        null or "" or "ANY" => null,
+        "TCP" => 6,
+        "UDP" => 17,
+        var s when byte.TryParse(s, out var n) && n > 0 => n,
+        _ => throw new ArgumentException($"unknown protocol '{protocol}'")
+    };
+
+    /// <summary>0 is every port. -5 became that too, and 70000 became 4464 (0.99.270).</summary>
+    internal static void CheckPort(int port)
+    {
+        if (port is < 0 or > ushort.MaxValue) throw new ArgumentOutOfRangeException(nameof(port), port, "not a port");
+    }
+
     private ulong BuildConditionedFilter(
         Guid layer, byte weight, uint action,
         string protocol, string remoteAddress, int remotePort, string name, int localPort = 0, ulong adapter = 0)
@@ -1492,16 +1361,10 @@ public sealed class WfpEngine : IDisposable
             // filter then matches every protocol on the given ports. So a preset
             // asking for "41" would not have failed; it would have quietly become
             // a permit for everything. Widening a rule is a worse outcome than
-            // refusing it, so unrecognised values are now rejected by the
-            // preset-protocol release check rather than being dropped
-            // here on the way to the kernel.
-            byte? proto = protocol?.ToUpperInvariant() switch
-            {
-                "TCP" => (byte)6,
-                "UDP" => (byte)17,
-                var s when byte.TryParse(s, out var n) && n > 0 => n,
-                _ => (byte?)null
-            };
+            // refusing it, so an unknown name is refused (0.99.270: a profile can hold one).
+            byte? proto = ProtocolNumber(protocol);
+            CheckPort(remotePort);
+            CheckPort(localPort);
             if (proto.HasValue)
             {
                 conds.Add(new FWPM_FILTER_CONDITION0
@@ -1666,6 +1529,7 @@ public sealed class WfpEngine : IDisposable
     private static readonly byte[] V6Loopback  = new byte[16] { 0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,1 }; // ::1
     private static readonly byte[] V6Ula       = new byte[16] { 0xFC,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0 }; // fc00::/7
     private static readonly byte[] V6LinkLocal = new byte[16] { 0xFE,0x80,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0 }; // fe80::/10
+    private static readonly byte[] V6Nat64     = new byte[16] { 0,0x64,0xFF,0x9B, 0,0,0,0, 0,0,0,0, 0,0,0,0 }; // 64:ff9b::/32, the IPv4 internet on an IPv6-only network
     private static readonly byte[] V6Global    = new byte[16] { 0x20,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0 }; // 2000::/3 (all routable IPv6)
 
     /// <summary>
@@ -1695,6 +1559,16 @@ public sealed class WfpEngine : IDisposable
         ("200.0.0.0", 5), ("208.0.0.0", 4),
     };
 
+    /// <summary>The highest weight there is. A UINT64 weight is used as it is and passed by
+    /// pointer (fwptypes.h); the 8 bytes live as long as the program.</summary>
+    private static readonly FWP_VALUE0 HighestWeight = MakeHighestWeight();
+    private static FWP_VALUE0 MakeHighestWeight()
+    {
+        IntPtr p = Marshal.AllocHGlobal(sizeof(ulong));
+        Marshal.WriteInt64(p, -1);
+        return new FWP_VALUE0 { type = FWP_UINT64, value = (ulong)p.ToInt64() };
+    }
+
     public List<ulong> AddAppScopeBlock(string exePath, string scope)
     {
         if (!ProtectionOn.Invoke()) return new List<ulong>();
@@ -1703,6 +1577,18 @@ public sealed class WfpEngine : IDisposable
         IntPtr appIdPtr = GetAppId(exePath, out FWP_BYTE_BLOB blob);
         try
         {
+            // Both directions (0.99.270): only connections the program made were blocked, not
+            // the ones it was sent.
+            void Range4(string from, byte prefix, string name, FWP_VALUE0? weight = null)
+            {
+                TryAdd(ids, () => AddAppRangeBlockFilterV4(FWPM_LAYER_ALE_AUTH_CONNECT_V4, blob, from, prefix, name, weight));
+                TryAdd(ids, () => AddAppRangeBlockFilterV4(FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, blob, from, prefix, name, weight));
+            }
+            void Range6(byte[] from, byte prefix, string name, FWP_VALUE0? weight = null)
+            {
+                TryAdd(ids, () => AddAppRangeBlockFilterV6(FWPM_LAYER_ALE_AUTH_CONNECT_V6, blob, from, prefix, name, weight));
+                TryAdd(ids, () => AddAppRangeBlockFilterV6(FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6, blob, from, prefix, name, weight));
+            }
             switch (scope)
             {
                 case "incoming":
@@ -1723,24 +1609,23 @@ public sealed class WfpEngine : IDisposable
                     TryAdd(ids, () => AddAppFilter(FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6, blob, AppBlockWeight, FWP_ACTION_BLOCK, "Scope: block server"));
                     break;
                 case "local":
-                    TryAdd(ids, () => AddAppRangeBlockFilterV4(FWPM_LAYER_ALE_AUTH_CONNECT_V4, blob, "127.0.0.0", 8, "Scope: block device-local"));
-                    TryAdd(ids, () => AddAppRangeBlockFilterV6(FWPM_LAYER_ALE_AUTH_CONNECT_V6, blob, V6Loopback, 128, "Scope: block device-local"));
+                    // Above the loopback permit, which outranks every other block (0.99.270).
+                    Range4("127.0.0.0", 8, "Scope: block device-local", HighestWeight);
+                    Range6(V6Loopback, 128, "Scope: block device-local", HighestWeight);
                     break;
                 case "lan":
-                    foreach (var range in new[] { ("10.0.0.0", (byte)8), ("172.16.0.0", (byte)12),
-                                                  ("192.168.0.0", (byte)16), ("169.254.0.0", (byte)16) })
-                    {
-                        var baseAddr = range.Item1; var prefix = range.Item2;
-                        TryAdd(ids, () => AddAppRangeBlockFilterV4(FWPM_LAYER_ALE_AUTH_CONNECT_V4, blob, baseAddr, prefix, "Scope: block LAN"));
-                    }
-                    TryAdd(ids, () => AddAppRangeBlockFilterV6(FWPM_LAYER_ALE_AUTH_CONNECT_V6, blob, V6Ula, 7, "Scope: block LAN"));
-                    TryAdd(ids, () => AddAppRangeBlockFilterV6(FWPM_LAYER_ALE_AUTH_CONNECT_V6, blob, V6LinkLocal, 10, "Scope: block LAN"));
+                    Range4("10.0.0.0", 8, "Scope: block LAN");
+                    Range4("172.16.0.0", 12, "Scope: block LAN");
+                    Range4("192.168.0.0", 16, "Scope: block LAN");
+                    Range4("169.254.0.0", 16, "Scope: block LAN");
+                    Range6(V6Ula, 7, "Scope: block LAN");
+                    Range6(V6LinkLocal, 10, "Scope: block LAN");
                     break;
                 case "internet":
-                    foreach (var (baseAddr, prefix) in PublicV4Cidrs)
-                        TryAdd(ids, () => AddAppRangeBlockFilterV4(FWPM_LAYER_ALE_AUTH_CONNECT_V4, blob, baseAddr, prefix, "Scope: block Internet"));
+                    foreach (var (baseAddr, prefix) in PublicV4Cidrs) Range4(baseAddr, prefix, "Scope: block Internet");
                     // All globally-routable IPv6 lives in 2000::/3 - one filter covers it.
-                    TryAdd(ids, () => AddAppRangeBlockFilterV6(FWPM_LAYER_ALE_AUTH_CONNECT_V6, blob, V6Global, 3, "Scope: block Internet"));
+                    Range6(V6Global, 3, "Scope: block Internet");
+                    Range6(V6Nat64, 32, "Scope: block Internet");
                     break;
             }
         }
@@ -2002,13 +1887,16 @@ public sealed class WfpEngine : IDisposable
             {
                 TryAdd(ids, () => AddAppRangeBlockFilterV4(
                     FWPM_LAYER_ALE_AUTH_CONNECT_V4, blob, address, 32, name));
+                TryAdd(ids, () => AddAppRangeBlockFilterV4(
+                    FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4, blob, address, 32, name));
             }
             else if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
             {
                 byte[] addr16 = ip.GetAddressBytes();
-                if (addr16.Length == 16)
-                    TryAdd(ids, () => AddAppRangeBlockFilterV6(
-                        FWPM_LAYER_ALE_AUTH_CONNECT_V6, blob, addr16, 128, name));
+                TryAdd(ids, () => AddAppRangeBlockFilterV6(
+                    FWPM_LAYER_ALE_AUTH_CONNECT_V6, blob, addr16, 128, name));
+                TryAdd(ids, () => AddAppRangeBlockFilterV6(
+                    FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6, blob, addr16, 128, name));
             }
         }
         finally { FreeAppId(appIdPtr); }
@@ -2016,7 +1904,7 @@ public sealed class WfpEngine : IDisposable
     }
 
     /// <summary>A 2-condition block filter: (app == X) AND (remote IPv4 in base/prefix).</summary>
-    private ulong AddAppRangeBlockFilterV4(Guid layer, FWP_BYTE_BLOB appIdBlob, string baseAddress, byte prefix, string name)
+    private ulong AddAppRangeBlockFilterV4(Guid layer, FWP_BYTE_BLOB appIdBlob, string baseAddress, byte prefix, string name, FWP_VALUE0? weight = null)
     {
         var maskStruct = new FWP_V4_ADDR_AND_MASK
         {
@@ -2051,7 +1939,7 @@ public sealed class WfpEngine : IDisposable
                 layerKey = layer,
                 subLayerKey = SublayerKey,
                 flags = FilterFlags | FWPM_FILTER_FLAG_CLEAR_ACTION_RIGHT,
-                weight = new FWP_VALUE0 { type = FWP_UINT8, value = AppBlockWeight },
+                weight = weight ?? new FWP_VALUE0 { type = FWP_UINT8, value = AppBlockWeight },
                 numFilterConditions = 2,
                 filterCondition = condArr,
                 action = new FWPM_ACTION0 { type = FWP_ACTION_BLOCK },
@@ -2070,7 +1958,7 @@ public sealed class WfpEngine : IDisposable
     }
 
     /// <summary>A 2-condition block filter: (app == X) AND (remote IPv6 in base/prefix).</summary>
-    private ulong AddAppRangeBlockFilterV6(Guid layer, FWP_BYTE_BLOB appIdBlob, byte[] addr16, byte prefix, string name)
+    private ulong AddAppRangeBlockFilterV6(Guid layer, FWP_BYTE_BLOB appIdBlob, byte[] addr16, byte prefix, string name, FWP_VALUE0? weight = null)
     {
         var v6 = new FWP_V6_ADDR_AND_MASK { addr = addr16, prefixLength = prefix };
         IntPtr blobPtr = Marshal.AllocHGlobal(Marshal.SizeOf<FWP_BYTE_BLOB>());
@@ -2101,7 +1989,7 @@ public sealed class WfpEngine : IDisposable
                 layerKey = layer,
                 subLayerKey = SublayerKey,
                 flags = FilterFlags | FWPM_FILTER_FLAG_CLEAR_ACTION_RIGHT,
-                weight = new FWP_VALUE0 { type = FWP_UINT8, value = AppBlockWeight },
+                weight = weight ?? new FWP_VALUE0 { type = FWP_UINT8, value = AppBlockWeight },
                 numFilterConditions = 2,
                 filterCondition = condArr,
                 action = new FWPM_ACTION0 { type = FWP_ACTION_BLOCK },

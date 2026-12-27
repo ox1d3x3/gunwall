@@ -93,6 +93,7 @@ public sealed class DecisionSnapshot
     public bool UntilRestart { get; set; }
     public bool UntilExit { get; set; }
     public DateTime? AllowUntilUtc { get; set; }
+    public DateTime? BlockUntilUtc { get; set; }
     public string AllowedByFolder { get; set; } = "";
 }
 

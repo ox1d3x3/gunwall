@@ -175,17 +175,29 @@ public sealed class NetEventMonitor : IDisposable
 
     // Best-effort NT (\device\harddiskvolumeN\...) -> DOS (C:\...) path mapping
     // so detected apps match the paths used elsewhere in the UI.
-    private static readonly Dictionary<string, string> NtMap = BuildNtMap();
+    private static Dictionary<string, string> _ntMap = BuildNtMap();
+    private static long _ntMapAt = Environment.TickCount64;
 
     private static string NtToDosPath(string ntPath)
     {
         if (string.IsNullOrEmpty(ntPath)) return ntPath;
-        foreach (var (device, drive) in NtMap)
-        {
-            if (ntPath.StartsWith(device, StringComparison.OrdinalIgnoreCase))
+        string? path = ToDos(ntPath, _ntMap);
+        if (path != null) return path;
+        // A drive plugged in since: looked for again, at most every ten seconds (0.99.270).
+        if (Environment.TickCount64 - _ntMapAt < 10_000 || !ntPath.StartsWith(@"\device\harddiskvolume", StringComparison.OrdinalIgnoreCase)) return ntPath;
+        _ntMapAt = Environment.TickCount64;
+        _ntMap = BuildNtMap();
+        return ToDos(ntPath, _ntMap) ?? ntPath;
+    }
+
+    /// <summary>Null when no drive has it. The name has to end there: HarddiskVolume1 is also the
+    /// start of HarddiskVolume12, whose programs were shown as C:2\... (0.99.270).</summary>
+    internal static string? ToDos(string ntPath, Dictionary<string, string> drives)
+    {
+        foreach (var (device, drive) in drives)
+            if (ntPath.Length > device.Length && ntPath[device.Length] == '\\' && ntPath.StartsWith(device, StringComparison.OrdinalIgnoreCase))
                 return drive + ntPath[device.Length..];
-        }
-        return ntPath;
+        return null;
     }
 
     private static Dictionary<string, string> BuildNtMap()
