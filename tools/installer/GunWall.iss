@@ -326,6 +326,7 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
+  FolderClaimed: Boolean;
 begin
   { Recorded BEFORE any file is copied, while the previous installation is still
     identifiable. If a profile folder is already here, this machine has run
@@ -351,6 +352,12 @@ begin
 
   if CurStep = ssPostInstall then
   begin
+    { First, while Windows still knows who made what (0.99.276): any program may
+      create this folder before GunWall is installed, and leave a profile or a
+      service-off marker in it. GunWall sets aside what no administrator made. }
+    FolderClaimed := Exec(ExpandConstant('{app}\{#AppExe}'), '--elevated claim-data-folder', '',
+                          SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
+
     RegisterService();
     InstallDone := True;
 
@@ -365,14 +372,19 @@ begin
       contents inherit. Then everything inside reset to inherit from it.
       0.99.199 applied the folder grant with /T, i.e. to every file as well; on a
       file those inheritance flags are refused, which left the files with no
-      permissions at all and the profile unreadable (2026-10-10). }
-    Exec(ExpandConstant('{sys}\icacls.exe'), '"' + ExpandConstant(ProfileDir) + '" /setowner *S-1-5-32-544 /T /C /Q',
-         '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-    Exec(ExpandConstant('{sys}\icacls.exe'), '"' + ExpandConstant(ProfileDir) + '" /inheritance:r '
-         + '/grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX /C /Q',
-         '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-    Exec(ExpandConstant('{sys}\icacls.exe'), '"' + ExpandConstant(ProfileDir) + '\*" /reset /T /C /Q',
-         '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+      permissions at all and the profile unreadable (2026-10-10).
+      Not when GunWall could not look at the folder first: these steps would make a
+      planted file look like an administrator's. The service then looks at its start. }
+    if FolderClaimed then
+    begin
+      Exec(ExpandConstant('{sys}\icacls.exe'), '"' + ExpandConstant(ProfileDir) + '" /setowner *S-1-5-32-544 /T /C /Q',
+           '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+      Exec(ExpandConstant('{sys}\icacls.exe'), '"' + ExpandConstant(ProfileDir) + '" /inheritance:r '
+           + '/grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX /C /Q',
+           '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+      Exec(ExpandConstant('{sys}\icacls.exe'), '"' + ExpandConstant(ProfileDir) + '\*" /reset /T /C /Q',
+           '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    end;
 
     { The connection history is the one folder other users may not read, and the
       reset above opened it (0.99.258). }

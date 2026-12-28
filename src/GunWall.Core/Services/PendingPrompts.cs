@@ -39,7 +39,7 @@ public static class PendingPrompts
     /// "Allow" button (reviewed 0.99.199).</summary>
     public static List<PromptRequest> TakeAll(string path)
     {
-        if (OperatingSystem.IsWindows() && File.Exists(path) && !OwnedByAdmins(path))
+        if (OperatingSystem.IsWindows() && File.Exists(path) && !DataFolderAccess.OwnedByAdmins(path))
         {
             DiagnosticLog.Log($"Pending prompts: {path} is not owned by SYSTEM or Administrators - discarded unread.");
             try { File.Delete(path); } catch { }
@@ -48,19 +48,6 @@ public static class PendingPrompts
         var list = Read(path);
         try { if (File.Exists(path)) File.Delete(path); } catch { }
         return list;
-    }
-
-    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    private static bool OwnedByAdmins(string path)
-    {
-        try
-        {
-            var owner = new FileInfo(path).GetAccessControl()
-                .GetOwner(typeof(System.Security.Principal.SecurityIdentifier)) as System.Security.Principal.SecurityIdentifier;
-            return owner != null && (owner.IsWellKnown(System.Security.Principal.WellKnownSidType.LocalSystemSid)
-                                  || owner.IsWellKnown(System.Security.Principal.WellKnownSidType.BuiltinAdministratorsSid));
-        }
-        catch { return false; }
     }
 
     private static List<PromptRequest> Read(string path)

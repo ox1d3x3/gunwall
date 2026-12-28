@@ -144,6 +144,14 @@ is for GunWall itself, which checks it before every update; you do not need it.
 | `backups\` | Backups from **Settings → Backups** |
 | `profiles\` | Named rule profiles |
 | `updates\` | A downloaded update waiting for **Update now** |
+| `<name>.not-trusted-<date>` | A file or folder GunWall found here that no administrator had made, see below |
+
+Only Windows and administrators can change this folder; other programs can read it. If another
+program made the folder or put files in it before GunWall closed it, GunWall renames them and does
+not use them; if it cannot take over the folder, it keeps the whole folder as
+`C:\ProgramData\GunWall.not-trusted-<date>`. The same happens to a `rules.json` you copy there
+yourself without administrator rights, for example after reinstalling Windows. If it is yours, use
+it with **Settings → Import profile**, which shows what it changes first.
 
 Your VirusTotal key is the only encrypted value in the profile; everything else is
 plain JSON.

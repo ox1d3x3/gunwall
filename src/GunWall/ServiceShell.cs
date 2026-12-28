@@ -61,9 +61,12 @@ internal static class ServiceShell
     public static int Run()
     {
         // First, or the log itself may not be writable (0.99.200).
+        var early = new List<string>();
+        try { DataFolderAccess.ClaimDataFolder(early.Add); } catch (Exception ex) { early.Add($"Data folder: not taken over ({ex.Message})."); }
         try { DataFolderAccess.EnsureUsable(ProfilePaths.DataFolder, _ => { }); } catch { }
         DiagnosticLog.Init(ProfilePaths.DataFolder, "service.log");
         DiagnosticLog.Log($"Service: GunWall {UpdateService.CurrentVersion} background service starting.");
+        early.ForEach(DiagnosticLog.Log);
         _main = ServiceMain;
         var table = new[]
         {

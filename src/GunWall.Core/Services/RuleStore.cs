@@ -101,6 +101,9 @@ public sealed class RuleStore
     {
         lock (_gate)
         {
+            // Whatever stops this must not look like a damaged profile: that starts without rules.
+            try { if (_dir == ProfilePaths.DataFolder) DataFolderAccess.ClaimDataFolder(DiagnosticLog.Log); }
+            catch (Exception ex) { throw new ProfileInUseException(_file, ex); }
             try
             {
                 MigrateFromLegacyLocation();
@@ -209,29 +212,26 @@ public sealed class RuleStore
         return false;
     }
 
+    // A prior GunWall profile in ProgramData (previous releases) first, then the original
+    // NetGuardPro location.
+    private static string[] LegacyProfiles = new[] { "GunWall", "NetGuardPro" }.Select(name => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), name, "rules.json")).ToArray();
+
     /// <summary>
     /// One-time migration: earlier alphas stored rules under
     /// %ProgramData%\NetGuardPro. If that file exists and ours doesn't yet,
-    /// adopt it so users keep their rules across the rename.
+    /// adopt it so users keep their rules across the rename. Only one an administrator
+    /// or SYSTEM made (0.99.276): any program may create that folder.
     /// </summary>
     private void MigrateFromLegacyLocation()
     {
         if (File.Exists(_file)) return;
         Directory.CreateDirectory(_dir);
 
-        // Prefer a prior GunWall profile in ProgramData (previous releases),
-        // then fall back to the original NetGuardPro location.
-        string[] legacies =
-        {
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                         "GunWall", "rules.json"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                         "NetGuardPro", "rules.json"),
-        };
-        foreach (var legacy in legacies)
+        foreach (var legacy in LegacyProfiles)
         {
             if (legacy.Equals(_file, StringComparison.OrdinalIgnoreCase)) continue;
-            if (File.Exists(legacy))
+            if (File.Exists(legacy) && DataFolderAccess.OwnedByAdmins(legacy))
             {
                 try { File.Copy(legacy, _file, overwrite: false); } catch { }
                 return;

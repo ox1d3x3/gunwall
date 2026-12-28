@@ -260,6 +260,13 @@ the one encrypted value (DPAPI, machine scope, `SecretProtector`). Backups are
 taken on demand or on each launch, and the profile is copied to
 `rules.pre-<version>.json` before a new version first writes to it.
 
+Any program may create folders and files under `%ProgramData%`, so the data folder is
+claimed before anything in it is read (`DataFolderAccess.Claim`): while users other than
+SYSTEM and Administrators can write to it, entries those two do not own are renamed to
+`<name>.not-trusted-<date>`, then the folder is closed. A closed folder is trusted as it
+is. The installer runs this (`--elevated claim-data-folder`) before it changes any owner,
+and the service and an elevated window run it at every start.
+
 Persistence is two-layered, and both layers matter:
 
 - **On disk** — so the interface can show what is configured.

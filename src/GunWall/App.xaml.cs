@@ -233,6 +233,9 @@ public partial class App : Application
                     bool done = WindowsFirewallService.SetEnabled(task == "winfw-on");
                     DiagnosticLog.Log($"Elevated task: Windows Firewall {(task == "winfw-on" ? "on" : "off")} - {(done ? "done" : "failed")}.");
                     return done ? 0 : 1;
+                case "claim-data-folder":   // the installer, before it makes administrators the owner of everything there
+                    DataFolderAccess.ClaimDataFolder(DiagnosticLog.Log);
+                    return 0;
             }
         }
         catch (Exception ex) { DiagnosticLog.LogException("ElevatedTask/" + task, ex); return 1; }
@@ -328,6 +331,11 @@ public partial class App : Application
         RegisterUiMoments();      // names what an unattributed freeze happened around (0.99.241)
 
         DiagnosticLog.Log("App starting (OnStartup).");
+
+        // Before a lock, a marker or the profile in the data folder is believed (0.99.276).
+        // Reading the profile does it again, and stops there if it fails.
+        try { DataFolderAccess.ClaimDataFolder(DiagnosticLog.Log); }
+        catch (Exception ex) { DiagnosticLog.LogException("ClaimDataFolder", ex); }
 
         // ------------------------------------------------ emergency recovery
         //

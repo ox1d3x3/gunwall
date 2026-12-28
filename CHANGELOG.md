@@ -15,6 +15,19 @@ All notable changes to GunWall are recorded here. Format follows
 
 ---
 
+## [0.99.276] — 2026-12-28
+
+### Security
+- A rules file that another program had put in GunWall's data folder before GunWall was first installed
+  or started was used as GunWall's own. It could allow programs, and change the PC's DNS servers when
+  GunWall was uninstalled. What an administrator or Windows did not make is now renamed to
+  `<name>.not-trusted-<date>` and not used. Rules of an installed GunWall are not affected.
+- A copy of GunWall that runs without the installer now closes its data folder to other programs, as
+  the installer does. A portable copy keeps its data beside `GunWall.exe` as before.
+- Repairing the permissions of the data folder no longer follows links to other folders.
+
+---
+
 ## [0.99.275] — 2026-12-28
 
 ### Added

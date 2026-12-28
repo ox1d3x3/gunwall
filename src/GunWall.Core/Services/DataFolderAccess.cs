@@ -67,6 +67,84 @@ public static class DataFolderAccess
         catch (IOException) { return true; }   // in use is not a permission problem
     }
 
+    /// <summary><see cref="Claim"/> for this copy's data folder, before anything reads it. Not for a
+    /// portable copy: whoever can write beside GunWall.exe can replace GunWall.exe.</summary>
+    public static void ClaimDataFolder(Action<string> log)
+    {
+        if (Elevation.IsElevated && !ProfilePaths.IsPortable) Claim(ProfilePaths.DataFolder, log);
+    }
+
+    /// <summary>
+    /// Makes the data folder GunWall's own (0.99.276). Any program may create folders and files
+    /// under ProgramData, so before the first start one could leave a profile there that allows
+    /// it. While the folder is open to others, what administrators or SYSTEM did not make is set
+    /// aside under a name nothing reads, and the folder is closed. Once closed it is left alone:
+    /// what is in it was put there with administrator rights. Throws when a file is held open.
+    /// </summary>
+    /// <param name="ours">Who made it: <see cref="OwnedByAdmins"/>, or the bench's answer.</param>
+    public static void Claim(string dir, Action<string> log, Func<string, bool>? ours = null)
+    {
+        ours ??= OwnedByAdmins;
+        var root = Directory.CreateDirectory(dir);
+        if (ours(dir) && OnlyReadByOthers(root)) return;
+        string aside = $".not-trusted-{DateTime.Now:yyyyMMdd-HHmmss}";
+        try
+        {
+            if (root.LinkTarget != null && !ours(dir)) throw new UnauthorizedAccessException("it is a link to another folder");
+            SetAside(root, aside, log, ours);
+            if (!ours(dir))   // an owner can always open a folder again
+            {
+                var ds = new DirectorySecurity();
+                ds.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null));
+                root.SetAccessControl(ds);
+            }
+            Repair(dir);
+            SetAside(root, aside, log, ours);   // what came in before it was closed
+        }
+        // ERROR_ACCESS_DENIED (winerror.h): a folder that may not be moved says it as an IOException.
+        catch (Exception ex) when (ex is not IOException || (ex.HResult & 0xFFFF) == 5)
+        {
+            Directory.Move(dir, dir + aside);
+            log($"Data folder: {dir} was not made by an administrator and could not be taken over ({ex.Message}) - kept as {dir + aside}, not used.");
+            Directory.CreateDirectory(dir);
+            Repair(dir);
+        }
+    }
+
+    private static void SetAside(DirectoryInfo dir, string aside, Action<string> log, Func<string, bool> ours)
+    {
+        foreach (var e in dir.GetFileSystemInfos())
+        {
+            if (System.Text.RegularExpressions.Regex.IsMatch(e.Name, @"\.not-trusted-\d{8}-\d{6}$")) continue;   // the end of the name: *.json is read
+            if (ours(e.FullName))
+            {
+                if (e is DirectoryInfo sub && sub.LinkTarget == null) SetAside(sub, aside, log, ours);
+                continue;
+            }
+            if (e.LinkTarget != null) e.Delete();   // the link, not what it points to
+            else if (e is DirectoryInfo) Directory.Move(e.FullName, e.FullName + aside);
+            else File.Move(e.FullName, e.FullName + aside);
+            log($"Data folder: {e.FullName} was not made by an administrator - {(e.LinkTarget != null ? "a link, removed" : $"kept as {e.Name}{aside}, not used")}.");
+        }
+    }
+
+    /// <summary>Nobody but SYSTEM and administrators may do more than read.</summary>
+    private static bool OnlyReadByOthers(DirectoryInfo dir) =>
+        dir.GetAccessControl().GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().All(r =>
+            r.AccessControlType == AccessControlType.Deny || IsAdmins((SecurityIdentifier)r.IdentityReference)
+            || (r.FileSystemRights & ~(FileSystemRights.ReadAndExecute | FileSystemRights.Synchronize)) == 0);
+
+    private static bool IsAdmins(SecurityIdentifier? who) =>
+        who != null && (who.IsWellKnown(WellKnownSidType.LocalSystemSid) || who.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid));
+
+    /// <summary>Made by SYSTEM or an administrator: another program cannot give a file away to
+    /// them. False when that cannot be read.</summary>
+    public static bool OwnedByAdmins(string path)
+    {
+        try { return IsAdmins(new FileInfo(path).GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier); }
+        catch { return false; }
+    }
+
     /// <summary>The folder: protected, SYSTEM and Administrators full, Users read,
     /// all inherited by contents. Everything inside: explicit entries removed and
     /// inheritance switched back on, so it takes exactly the folder's rules.</summary>
@@ -84,13 +162,15 @@ public static class DataFolderAccess
         ds.AddAccessRule(new FileSystemAccessRule(users, FileSystemRights.ReadAndExecute, both, PropagationFlags.None, AccessControlType.Allow));
         new DirectoryInfo(dir).SetAccessControl(ds);
 
-        foreach (var sub in Directory.EnumerateDirectories(dir, "*", SearchOption.AllDirectories))
+        // Not through links (0.99.276): the folder one points to is not GunWall's.
+        var all = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
+        foreach (var sub in Directory.EnumerateDirectories(dir, "*", all))
         {
             var s = new DirectorySecurity();
             s.SetAccessRuleProtection(isProtected: false, preserveInheritance: false);
             try { new DirectoryInfo(sub).SetAccessControl(s); } catch { }
         }
-        foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+        foreach (var file in Directory.EnumerateFiles(dir, "*", all))
         {
             var f = new FileSecurity();
             f.SetAccessRuleProtection(isProtected: false, preserveInheritance: false);
