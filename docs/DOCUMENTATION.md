@@ -426,7 +426,8 @@ Off by default; turn it on with the button on its card on the **Security** page.
 **On a public network**
 
 - Nobody on it can connect to this PC, whatever is allowed.
-- Windows file sharing from this PC is off, and so is asking around for devices and names
+- Windows file sharing from this PC is off: network drives and shared folders on that network do
+  not open, even if **System** is allowed. So is asking around for devices and names
   (LLMNR, mDNS, SSDP, WS-Discovery). A stranger could answer those questions.
 - Everything else works as always: websites, the sign-in page of a hotel, a VPN, printing by
   address. Remote Desktop into this PC, casting to a TV and hosting a game do not work there.
@@ -437,6 +438,12 @@ Off by default; turn it on with the button on its card on the **Security** page.
 **It's home** there, on the **Alerts** page or on the card. No answer means public. When you turn
 this on at home, your home is new as well, so mark it. If you control this PC through Remote
 Desktop, turn it on at the PC itself: it closes that connection too.
+
+**A refused network drive** brings up one more notice, *Network drive blocked*, with the same
+button. It comes once per network, and again after you press **Make it public**. Press
+**It's home** only on a network you trust. It does not come while no GunWall window is running (in the
+tray is enough), for a server on the internet, while two networks are connected, or when a drive is
+opened by a name Windows can no longer find, because the search for names is off as well.
 
 **How a home is recognised:** by the hardware address of its router together with the number
 Windows gives the network. The name does not count, because anyone can copy it.
@@ -974,6 +981,10 @@ watching. If a row appears marked **Blocked**, the REASON column tells you why.
 If the reason starts with **Hours**, the program is outside its hours: right-click it in
 **Applications** → **Hours…**.
 
+If the reason starts with **Public network**, this network is not marked as home: **Security** →
+**HOME AND PUBLIC NETWORKS** → **Make it home**. If it starts with **System rule**, turn that rule
+off under **Rules** → **System Rules**.
+
 If the reason says **"Blocked by something else"**, no rule for that program stopped it.
 Check GunWall's country, network, blocklist and network-scope blocks first. If none of
 them fits, Windows Firewall, your antivirus or a VPN client stopped it, and changing
@@ -1158,6 +1169,13 @@ Only one copy runs. Starting it again brings the running window forward.
 Yes. Before a new version first writes to your profile, it saves a copy as
 `rules.pre-<old version>.json` in the data folder. To go back, close GunWall from the
 tray, copy that file over `rules.json`, and start GunWall again.
+
+**Why does my network drive stop when GunWall is on?**
+Most often because **Home and public networks** is on and your network is still public. Open **Security** →
+**HOME AND PUBLIC NETWORKS** and press **Make it home** beside your network, then open the drive again. The
+notice *Network drive blocked* has the same answer: **It's home**. If the
+network says *Home* or the feature is off, check that **Block file sharing (SMB)** and **Block
+NetBIOS** are off under **Rules** → **System Rules** and that **System** is allowed under **Applications**.
 
 **What does "Another program is holding GunWall's profile" mean?**
 `rules.json` is locked, usually by a backup or a virus scan. Your rules are safe. If GunWall was filtering before, the filters stay in

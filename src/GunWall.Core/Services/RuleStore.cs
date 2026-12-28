@@ -346,6 +346,8 @@ public sealed class KnownNetwork
     public string WindowsId { get; set; } = "";
     public string Router { get; set; } = "";
     public bool Home { get; set; }
+    /// <summary>The notice about a refused network drive was given (0.99.275).</summary>
+    public bool DriveTold { get; set; }
     public DateTime SeenUtc { get; set; }
 }
 

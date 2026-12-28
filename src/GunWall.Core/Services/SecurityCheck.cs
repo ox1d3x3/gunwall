@@ -108,8 +108,8 @@ public static class SecurityCheck
 
         const string networks = "Public networks";
         if (f.NetworkModes is not { } modes) Unknown("networks", networks);
-        else if (modes) Add("networks", networks, SecurityState.Fine, "On. A network that is not your home is closed.");
-        else Add("networks", networks, SecurityState.Optional, "Optional. Closes this PC to the others on a network that is not your home.", "Turn on");
+        else if (modes) Add("networks", networks, SecurityState.Fine, "On. Network drives work only on a network marked as home.");
+        else Add("networks", networks, SecurityState.Optional, "Optional. Closes this PC to others, and turns network drives off, on a network that is not your home.", "Turn on");
 
         return rows.OrderBy(r => r.State).ToList();   // stable: the order above within each state
     }

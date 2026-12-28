@@ -121,7 +121,7 @@ public sealed class NetworkModes
         string text = !r.Connected ? "Home. Not connected now."
             : r.Home ? "Home. Connected, with your usual rules."
             : !view.Closed ? "Public, but not closed."
-            : r.Id.Length > 0 ? "Public. Connected, and nobody on it can reach this PC."
+            : r.Id.Length > 0 ? "Public. Nobody on it can reach this PC, and network drives and shared folders on it are off."
             : r.Router ? "Public until GunWall recognises it."
             : "Public. It has no router GunWall can recognise, so it cannot be a home.";
         return new SecurityRow((r.Home ? "public:" : "home:") + r.Id, r.Name, state, text,

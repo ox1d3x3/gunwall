@@ -706,6 +706,10 @@ public sealed class WfpEngine : IDisposable
     // 130-132 and 143, router 133-134, neighbour 135-136.
     private static readonly int[] NeighbourMessages = { 130, 131, 132, 133, 134, 135, 136, 143 };
 
+    /// <summary>What this PC may not open on a public network: Windows file sharing (TCP), and the search for
+    /// devices and names (UDP): NetBIOS names and datagrams, SSDP, WS-Discovery, mDNS, LLMNR.</summary>
+    internal static readonly int[] SharingPorts = { 445, 139 }, SearchPorts = { 137, 138, 1900, 3702, 5353, 5355 };
+
     /// <summary>
     /// A public network (0.99.262): nobody on it connects to this PC, and this PC neither uses
     /// file sharing nor asks around for devices and names there. Every rule carries the adapter;
@@ -733,9 +737,8 @@ public sealed class WfpEngine : IDisposable
             Add(FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6, AppBlockWeight, FWP_ACTION_BLOCK, "Any");
             foreach (var layer in new[] { FWPM_LAYER_ALE_AUTH_CONNECT_V4, FWPM_LAYER_ALE_AUTH_CONNECT_V6 })
             {
-                foreach (int port in new[] { 445, 139 }) Add(layer, AppBlockWeight, FWP_ACTION_BLOCK, "TCP", port);
-                // NetBIOS names and datagrams, SSDP, WS-Discovery, mDNS, LLMNR.
-                foreach (int port in new[] { 137, 138, 1900, 3702, 5353, 5355 }) Add(layer, AppBlockWeight, FWP_ACTION_BLOCK, "UDP", port);
+                foreach (int port in SharingPorts) Add(layer, AppBlockWeight, FWP_ACTION_BLOCK, "TCP", port);
+                foreach (int port in SearchPorts) Add(layer, AppBlockWeight, FWP_ACTION_BLOCK, "UDP", port);
             }
             return ids;
         }

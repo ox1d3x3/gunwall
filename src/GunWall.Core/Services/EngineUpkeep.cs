@@ -37,7 +37,7 @@ public interface IUpkeepPolicy
 /// notification; the background service writes it to the log.</summary>
 /// <param name="Program">The program to show, for a notice that also comes up in the corner
 /// (0.99.261); "" for one that is only listed on Alerts.</param>
-/// <param name="Network">The new network it is about (0.99.262), or "".</param>
+/// <param name="Network">The network it is about (0.99.262), or "". Its button marks it as home.</param>
 /// <param name="Site">The site a list blocks (0.99.267); its button lets it through.</param>
 /// <param name="Corner">Whether a notice about a site also comes up in the corner.</param>
 /// <param name="Utc">When it happened, for a notice that may reach the window later.</param>
@@ -45,6 +45,11 @@ public sealed record UpkeepNotice(string Level, string Title, string Body, strin
                                   string Program = "", DateTime? Utc = null, string Network = "",
                                   SiteBlock? Site = null, bool Corner = false)
 {
+    private const string DriveTitle = "Network drive blocked";
+    /// <summary>A public network keeps a network drive away (0.99.275). A long name is cut: the card is small.</summary>
+    public static UpkeepNotice ForDrive(string network, string name) =>
+        new("info", DriveTitle, $"{(name.Length > 28 ? name[..27].TrimEnd() + "\u2026" : name)} is public.", "network", Utc: DateTime.UtcNow, Network: network);
+
     /// <summary>Also comes up in the corner, and waits for the window when none is open.</summary>
     public bool InCorner => Program.Length > 0 || Network.Length > 0 || Corner;
     /// <summary>Worth showing when a window opens later; "in 5 minutes" is not (0.99.263).</summary>
@@ -52,6 +57,7 @@ public sealed record UpkeepNotice(string Level, string Title, string Body, strin
     /// <summary>For the log, which is part of a diagnostics export: no network names, and no
     /// sites somebody opened.</summary>
     public string LogText => Site is { List: not SiteBlock.Dns } ? $"A site was blocked by a list ({Site.List})."
+        : Title == DriveTitle ? $"Network drive blocked, its network is not marked as home ({Network})."
         : Network.Length > 0 ? $"New network, public until marked as home ({Network})." : $"{Title} - {Body}";
 }
 

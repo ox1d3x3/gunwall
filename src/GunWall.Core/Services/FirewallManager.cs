@@ -368,6 +368,24 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         return "Zero-Trust \u2014 no allow rule yet";
     }
 
+    /// <summary>Only for a connection the kernel dropped although its program is allowed (0.99.274):
+    /// a system rule on its port, or a public network. Not a guess: with a home connected as well,
+    /// it could have been either adapter.</summary>
+    public string? BlockForEveryProgram(int remotePort, string protocol)
+    {
+        lock (_dataLock)
+        {
+            foreach (var p in Models.SystemRuleCatalog.All)
+                if (p.Block && p.Direction != "in" && p.Ports.Contains(remotePort) && (p.Protocol == "Any" || p.Protocol == protocol)
+                    && _data.SystemRules.TryGetValue(p.Key, out var ids) && ids.Count > 0)
+                    return $"System rule \u2014 {p.Name}";
+            if (!_data.NetworkModesEnabled || !NetworksClosed || _modes.Connected.Count == 0 || _modes.Connected.Any(r => r.Home)) return null;
+            return protocol == "TCP" && WfpEngine.SharingPorts.Contains(remotePort) ? ConnectionDetector.PublicDrive
+                 : protocol == "UDP" && WfpEngine.SearchPorts.Contains(remotePort) ? "Public network \u2014 the search for devices is off"
+                 : null;
+        }
+    }
+
     /// <summary>" (until 14:30)", " (folder: C:\Games)"... for the Packet Log (0.99.241).</summary>
     private string AllowNote(string exePath)
     {
@@ -4825,8 +4843,24 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
             else if (changed) SaveStore();
             foreach (var n in fresh)
                 _networkNotices.Add(new UpkeepNotice("info", $"New network: {(n.Name.Length > 0 ? n.Name : "no name")}",
-                    NetworksClosed ? "Public: nobody on it can reach this PC." : "Public, not closed: " + NotClosedBecause,
+                    NetworksClosed ? "Public and closed: network drives are off." : "Public, not closed: " + NotClosedBecause,
                     "network", Utc: DateTime.UtcNow, Network: n.Id));
+        }
+    }
+
+    /// <summary>Asks once per network whether it is home, when it keeps a drive away (0.99.275).
+    /// Never for an address on the internet: any mail or web page can hold a link to one, and
+    /// must not bring up a button that trusts the network. Nor when it could be either of two, or
+    /// with no window open: mapped drives try again at every sign-in, and it is said only once.</summary>
+    public void DriveRefused(string address)
+    {
+        lock (_dataLock)
+        {
+            if (!WindowOpen || address.Length == 0 || !GeoIpService.IsPrivateOrReserved(address)) return;
+            if (_modes.Connected is not [{ Id.Length: > 0 } on] || _data.KnownNetworks.Find(n => n.Id == on.Id) is not { DriveTold: false } net) return;
+            net.DriveTold = true;
+            SaveStore();
+            _networkNotices.Add(UpkeepNotice.ForDrive(on.Id, on.Name));
         }
     }
 
@@ -5070,6 +5104,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         if (_data.KnownNetworks.Find(n => n.Id == id) is not { } net) throw new ArgumentException("this network is not known any more");
         if (net.Home == home) return;
         net.Home = home;
+        net.DriveTold = false;
         SaveStore();
         DiagnosticLog.Log($"Networks: {id} is {(home ? "home" : "public")} now.");
         JudgeNetworks();

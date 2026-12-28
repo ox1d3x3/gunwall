@@ -15,6 +15,26 @@ All notable changes to GunWall are recorded here. Format follows
 
 ---
 
+## [0.99.275] — 2026-12-28
+
+### Added
+- With **Home and public networks** on, a notice comes up when a network drive or shared folder is
+  refused because the network is public, with **It's home** to open it. It comes once per network, and
+  again after **Make it public**. An address on the internet never brings it up.
+
+---
+
+## [0.99.274] — 2026-12-27
+
+### Fixed
+- With **Home and public networks** on, network drives and shared folders stop working on a network
+  that is not marked as home, and nothing said so. The notice for a new network, the card on the
+  Security page and the security check now say it.
+- The **Packet log** said *Blocked by something else* when a public network or a system rule such as
+  **Block file sharing (SMB)** stopped a connection of an allowed program. It now names the cause.
+
+---
+
 ## [0.99.273] — 2026-12-26
 
 ### Security

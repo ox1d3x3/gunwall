@@ -31,6 +31,10 @@ public interface IDetectionPolicy
     string? ApplyEntityBlocks(string appPath, string remoteIp);
     string ExplainVerdict(string exePath, string remoteAddress, int remotePort,
                           string protocol, bool outbound, out bool blocked);
+    /// <summary>The GunWall block that stops this for every program, allowed ones too, or null (0.99.274).</summary>
+    string? BlockForEveryProgram(int remotePort, string protocol);
+    /// <summary>Windows was refused a network drive at this address by a public network (0.99.275).</summary>
+    void DriveRefused(string address);
     void LogPacketToFile(DateTime time, bool blocked, string app, string protocol,
                          string direction, string remote, string exePath);
     /// <summary>The display name of an allowed rule whose program file is named
@@ -103,6 +107,8 @@ public sealed class ConnectionDetector
 {
     /// <summary>The kernel dropped it and no rule ExplainVerdict knows says why.</summary>
     public const string BlockedElsewhere = "Blocked by something else - another GunWall block or other software";
+    /// <summary>The reason for a network drive refused on a public network (0.99.274).</summary>
+    public const string PublicDrive = "Public network \u2014 network drives are off until you mark it as home";
 
     private readonly IDetectionPolicy _fw;
     private readonly string _self;
@@ -236,14 +242,16 @@ public sealed class ConnectionDetector
 
         // Where GunWall's opinion and the kernel's record disagree, the
         // disagreement is the useful fact, and the row shows what happened. Dropped,
-        // but not by a rule ExplainVerdict knows: a country, domain, scope or address
-        // block of GunWall's, or other software (Windows Firewall, an antivirus, a
+        // but not by a rule ExplainVerdict knows: a public network or a system rule, else
+        // a country, domain, scope or address block of GunWall's, or other software (Windows Firewall, an antivirus, a
         // VPN client). Allowed against a block rule: a filter is missing or outranked.
         // Allowed without any rule: core networking and system rules do that.
         if (dropped == true && !blocked)
         {
             blocked = true;
-            reason = BlockedElsewhere;
+            reason = (direction == "In" ? null : _fw.BlockForEveryProgram(remotePort, protocol)) ?? BlockedElsewhere;
+            // Windows opens its drives itself; another program on these ports is not a drive.
+            if (reason == PublicDrive && appPath == CoreWindowsProcesses.SystemProcess) _fw.DriveRefused(remote);
         }
         else if (dropped == false && blocked)
         {
