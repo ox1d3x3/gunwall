@@ -23,7 +23,7 @@ public static class ProfilePreview
     {
         // ImportProfile keeps this PC's own.
         "PendingUpdateVersion", "PendingUpdatePath", "DnsRedirectActive", "DnsGamingSession", "DnsSavedAdapters",
-        "KnownNetworks", "HoursZone", "SnoozeUntilUtc", "SnoozeRestoresProtection",
+        "KnownNetworks", "DeviceAddresses", "HoursZone", "SnoozeUntilUtc", "SnoozeRestoresProtection",
         // Numbers of filters in Windows, made again for the new rules. Blocklists: versions up to 0.24.
         "LockdownFilterIds", "StrictFilterIds", "SelfFilterIds", "BlocklistFilterIds", "NetworkFilterIds",
         "EntityReactiveFilters", "BlocklistWfpFilters", "Blocklists",
@@ -41,7 +41,7 @@ public static class ProfilePreview
     {
         "StrictMode", "Rules", "TempBlocks", "ScopeFilters", "P2pApps", "ProgramHours", "AccessPolicies", "CustomRules",
         "SystemRules", "Blocklist", "EntityRules", "BlockedServices", "AllowedFolders", "EnabledBlocklists",
-        "BlocklistExclusions", "VirusTotalApiKey",
+        "BlocklistExclusions", "VirusTotalApiKey", "BlockedDevices",
     };
 
     private static readonly Dictionary<string, (string Group, string Label)> Labels = new()
@@ -132,6 +132,8 @@ public static class ProfilePreview
             Entries(Rules, now.SystemRules.Keys.Where(k => Blocks(k) == block), file.SystemRules.Keys.Where(k => Blocks(k) == block), block, SystemRuleName, "On \u2192 Off", "Off \u2192 On", "System rule");
         Entries(Rules, now.Blocklist, file.Blocklist, true, k => k, "Removed", "Added", "IP blocklist");
         Entries(Rules, now.BlockedServices.Keys, file.BlockedServices.Keys, true, k => k, "Blocked \u2192 Not blocked", "Not blocked \u2192 Blocked", "Windows service");
+        var devices = now.BlockedDevices.Concat(file.BlockedDevices).DistinctBy(d => d.Mac).ToDictionary(d => d.Mac, d => d.Name);
+        Entries(Rules, now.BlockedDevices.Select(d => d.Mac), file.BlockedDevices.Select(d => d.Mac), true, k => devices[k], "Blocked \u2192 Not blocked", "Not blocked \u2192 Blocked", "Device on the network");
         Entries(Rules, now.AllowedFolders, file.AllowedFolders, false, k => k, "Removed", "Added", "Allowed folder");
         CompareCountries(now.EntityRules, file.EntityRules, Add);
 

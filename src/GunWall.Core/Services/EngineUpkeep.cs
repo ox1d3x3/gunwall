@@ -24,6 +24,8 @@ public interface IUpkeepPolicy
     List<UpkeepNotice> WatchUploads(Dictionary<int, (string Name, string Path)> procs, long nowMs);
     /// <summary>Networks met for the first time (0.99.262).</summary>
     List<UpkeepNotice> WatchNetworks(long nowMs);
+    /// <summary>Blocked devices, followed by their hardware address (0.99.279).</summary>
+    List<UpkeepNotice> WatchDevices(long nowMs);
     /// <summary>Programs that lose the internet soon because their hours end (0.99.263).</summary>
     List<UpkeepNotice> WatchHours(Dictionary<int, (string Name, string Path)> procs, long nowMs);
     /// <summary>Sites a list blocks, asked for in the last second (0.99.267).</summary>
@@ -50,6 +52,11 @@ public sealed record UpkeepNotice(string Level, string Title, string Body, strin
     public static UpkeepNotice ForDrive(string network, string name) =>
         new("info", DriveTitle, $"{(name.Length > 28 ? name[..27].TrimEnd() + "\u2026" : name)} is public.", "network", Utc: DateTime.UtcNow, Network: network);
 
+    private const string PausedTitle = "Block paused";
+    /// <summary>A blocked device became this PC's router, DNS or DHCP server (0.99.279).</summary>
+    public static UpkeepNotice ForPausedDevice(string name, string role) =>
+        new("warn", PausedTitle, $"{(name.Length > 28 ? name[..27].TrimEnd() + "\u2026" : name)} is your {role} now.", "network", Utc: DateTime.UtcNow, Corner: true);
+
     /// <summary>Also comes up in the corner, and waits for the window when none is open.</summary>
     public bool InCorner => Program.Length > 0 || Network.Length > 0 || Corner;
     /// <summary>Worth showing when a window opens later; "in 5 minutes" is not (0.99.263).</summary>
@@ -58,6 +65,7 @@ public sealed record UpkeepNotice(string Level, string Title, string Body, strin
     /// sites somebody opened.</summary>
     public string LogText => Site is { List: not SiteBlock.Dns } ? $"A site was blocked by a list ({Site.List})."
         : Title == DriveTitle ? $"Network drive blocked, its network is not marked as home ({Network})."
+        : Title == PausedTitle ? "The block of a device is paused: this PC needs it as its router, DNS or DHCP server."
         : Network.Length > 0 ? $"New network, public until marked as home ({Network})." : $"{Title} - {Body}";
 }
 
@@ -162,6 +170,7 @@ public sealed class EngineUpkeep
         }
         notices.AddRange(_fw.WatchUploads(procs, nowMs));
         notices.AddRange(_fw.WatchNetworks(nowMs));
+        notices.AddRange(_fw.WatchDevices(nowMs));
         notices.AddRange(_fw.WatchHours(procs, nowMs));
         notices.AddRange(_fw.WatchSites(nowMs));
         CloseOutsideHours(conns, procs);

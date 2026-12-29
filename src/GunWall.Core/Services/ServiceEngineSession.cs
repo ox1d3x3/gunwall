@@ -228,6 +228,7 @@ public sealed class ServiceEngineSession : IEngineSession
         if (_fw != null) sb.AppendLine(_fw.HistoryReport());
         if (_fw != null) sb.AppendLine(_fw.UploadReport());
         if (_fw != null) sb.AppendLine(_fw.NetworkReport());
+        if (_fw != null) sb.AppendLine(_fw.DeviceReport());
         if (_fw != null) sb.AppendLine(_fw.HoursReport());
         sb.AppendLine(_dnsObserver == null
             ? $"Service DNS watching: off (setting {(_fw?.DnsObserveSystemLookups == true ? "on" : "off")})."

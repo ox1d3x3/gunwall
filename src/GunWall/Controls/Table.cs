@@ -156,6 +156,14 @@ public static class Table
     public static void SetMin(DependencyObject o, double v) => o.SetValue(MinProperty, v);
     public static double GetMin(DependencyObject o) => (double)o.GetValue(MinProperty);
 
+    /// <summary>On a GridViewColumn: goes when even the narrowest widths do not fit, the lowest
+    /// number first (0.99.279). Not set: it stays.</summary>
+    public static readonly DependencyProperty GoesProperty =
+        DependencyProperty.RegisterAttached("Goes", typeof(int), typeof(Table), new PropertyMetadata(0));
+
+    public static void SetGoes(DependencyObject o, int v) => o.SetValue(GoesProperty, v);
+    public static int GetGoes(DependencyObject o) => (int)o.GetValue(GoesProperty);
+
     /// <summary>The width a column has in the markup, before it was first shrunk.</summary>
     private static readonly DependencyProperty DeclaredProperty =
         DependencyProperty.RegisterAttached("Declared", typeof(double), typeof(Table), new PropertyMetadata(double.NaN));
@@ -170,8 +178,16 @@ public static class Table
         foreach (var c in grid.Columns)
             if (double.IsNaN(Declared(c))) c.SetValue(DeclaredProperty, c.Width);
 
-        double over = grid.Columns.Sum(Declared) - (list.ActualWidth - SystemParameters.VerticalScrollBarWidth - 12);
-        var give = grid.Columns.Where(c => GetMin(c) > 0).ToList();
+        double room = list.ActualWidth - SystemParameters.VerticalScrollBarWidth - 12;
+        var shown = grid.Columns.ToList();
+        foreach (var c in grid.Columns.Where(c => GetGoes(c) > 0).OrderBy(GetGoes))
+        {
+            bool goes = shown.Sum(x => GetMin(x) > 0 ? GetMin(x) : Declared(x)) > room;
+            c.Width = goes ? 0 : Declared(c);
+            if (goes) shown.Remove(c);
+        }
+        double over = shown.Sum(Declared) - room;
+        var give = shown.Where(c => GetMin(c) > 0).ToList();
         // Above 1 at a high zoom: narrower than asked for still beats out of reach.
         double share = Math.Max(0, over / give.Sum(c => Declared(c) - GetMin(c)));
         foreach (var c in give)

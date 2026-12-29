@@ -245,7 +245,7 @@ public sealed class NetworkProbe : IDisposable
         foreach (var ni in all)
         {
             if (!Guid.TryParse(ni.Id, out var guid)) continue;
-            ulong luid = ConvertInterfaceGuidToLuid(guid, out ulong l) == 0 ? l : 0;
+            ulong luid = LuidOf(guid);
             string id = guid.ToString("B").ToUpperInvariant(), address = "", gateway = "";
             bool up = ni.OperationalStatus == OperationalStatus.Up;
             if (up)
@@ -307,6 +307,9 @@ public sealed class NetworkProbe : IDisposable
 
     [DllImport("iphlpapi.dll")]
     private static extern uint SendARP(uint destIp, uint srcIp, byte[] macAddr, ref uint macLength);
+
+    /// <summary>The adapter's number in a rule, 0 when Windows does not know it.</summary>
+    internal static ulong LuidOf(Guid adapter) => ConvertInterfaceGuidToLuid(adapter, out ulong luid) == 0 ? luid : 0;
 
     [DllImport("iphlpapi.dll")]
     private static extern uint ConvertInterfaceGuidToLuid(in Guid interfaceGuid, out ulong interfaceLuid);

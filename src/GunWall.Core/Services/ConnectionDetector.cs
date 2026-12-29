@@ -33,6 +33,8 @@ public interface IDetectionPolicy
                           string protocol, bool outbound, out bool blocked);
     /// <summary>The GunWall block that stops this for every program, allowed ones too, or null (0.99.274).</summary>
     string? BlockForEveryProgram(int remotePort, string protocol);
+    /// <summary>The name of the blocked device at this address, or null (0.99.279).</summary>
+    string? BlockedDeviceAt(string address);
     /// <summary>Windows was refused a network drive at this address by a public network (0.99.275).</summary>
     void DriveRefused(string address);
     void LogPacketToFile(DateTime time, bool blocked, string app, string protocol,
@@ -279,6 +281,7 @@ public sealed class ConnectionDetector
         if (_fw.IsBlocked(appPath) || _fw.IsAllowed(appPath) || _fw.IsSilent(appPath)) return r;
         if (!_fw.StrictMode) return r;
         if (_fw.OutsideHours(appPath)) return r;
+        if (_fw.BlockedDeviceAt(remote) != null) return r;   // an answer would change nothing
         // An allowed folder answers before any popup, and with popups off (0.99.241).
         if (AdoptFolder(r, appName, appPath)) return r;
         if (!_fw.AlertsEnabled) return r;
@@ -334,6 +337,7 @@ public sealed class ConnectionDetector
             if (c.RemoteAddress is "127.0.0.1" or "::1") continue;   // loopback is always permitted
             if (!procs.TryGetValue(c.ProcessId, out var proc)) continue;
             if (string.IsNullOrEmpty(proc.Path) || IsSelf(proc.Path)) continue;
+            if (strict && _fw.BlockedDeviceAt(c.RemoteAddress) != null) continue;   // its other connections still ask
 
             // A decided app never prompts again.
             if (!decided.TryGetValue(proc.Path, out bool known))

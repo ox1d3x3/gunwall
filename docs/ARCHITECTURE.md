@@ -108,7 +108,7 @@ Two projects in `GunWall.sln`:
 | `src/GunWall.Core` | The engine library: `Services/` and `Models/`. No WPF, no WinForms; the release checks enforce it. |
 | `src/GunWall` | The window: XAML, controls, themes, tray, dialogs. References GunWall.Core. Builds `GunWall.exe`. |
 
-Paths below are relative to the project that holds them: the first five rows and
+Paths below are relative to the project that holds them: the first six rows and
 the icon cache (`Services/IconService.cs`) are in `src/GunWall`; the rest are in
 `src/GunWall.Core`.
 
@@ -117,6 +117,7 @@ the icon cache (`Services/IconService.cs`) are in `src/GunWall`; the rest are in
 | `Program.cs` | Entry point (0.99.277). Runs the service, the emergency commands and the elevated helpers before the application object and its theme exist, then opens the window. |
 | `App.xaml(.cs)` | The commands without a window (`RunWithoutWindow`), window start-up, theme dictionaries, global exception traps and fault classification. |
 | `MainWindow.xaml(.cs)` | The shell: navigation rail, all panels, sampling loop, hand-drawn charts, dialogs. |
+| `Controls/ScanRadar.cs`, `DecryptText.cs` | The network scan's radar, drawn only while a scan runs and it is on screen, and the Overview heading's decrypt effect (0.99.278). The heading's real text is there throughout, for screen readers. |
 | `Themes/` | Dark and light palettes and all control styles (no third-party theme library). |
 | `Models/` | Data types: connections, apps, rules, access policies, notifications, the system-rule catalog. |
 | `Services/Wfp/WfpNative.cs` | Raw P/Invoke surface for WFP: layer and condition GUIDs, structs, entry points. |
@@ -131,6 +132,7 @@ the icon cache (`Services/IconService.cs`) are in `src/GunWall`; the rest are in
 | `Services/ConnectionHistory.cs` | The connection history (0.99.258): counts connections in memory on the engine thread, writes one text file per UTC day from a timer, keeps the limits, searches. Owns the `history` folder (SYSTEM and administrators only) and its settings, which are not in the profile. |
 | `Services/UploadWatch.cs` | Upload alerts (0.99.261): bytes per minute and program for two hours in memory, the busiest finished hour per day for 30 days in `history\uploads.txt`, and the rule. Called once a second from `EngineUpkeep`. |
 | `Services/SiteNotices.cs` | "Site blocked" notices (0.99.267). `BlockedLookups` carries names from the DNS watch, and addresses of dropped connections no rule explains, to the engine thread, in memory for about a second. `SiteNotices` is the rule: once per site and day, one a minute in the corner. `FirewallManager.FindSiteBlock` decides whether the block is GunWall's: an answer of `0.0.0.0` counts only for a list that is in the hosts file, no answer only for the custom list in Windows' DNS policy. Event 3008 arrives twice per lookup, the first time always with status 87 and no result. |
+| `Services/DeviceBlocks.cs`, `DeviceCard.cs` | Blocked devices (0.99.279). `DeviceKeeper` decides from what is known which addresses are blocked: those of the device's hardware address, on the adapter they were seen on. An address goes when another device answers for it; behind another router it is not enforced; what is not known changes nothing. Router, DNS and DHCP server of any connected adapter never get a filter. `LanProbe` reads the neighbour table (`GetIpNetTable2`, both address families) every 5 seconds and on a network change, only while a device is blocked, and asks each blocked address directly every 30 seconds (`ResolveIpNetEntry2`), because the block itself stops the traffic that would refresh the table. `WfpEngine.AddDeviceBlock` installs both directions or none, at the weight of the blocklist. The profile holds hardware address, name and date; addresses and filter ids stay on the PC. `DeviceCard`: the panel's content. |
 | `Services/NetworkModes.cs` | Home and public networks (0.99.262). `NetworkModes`: which adapters are closed, a pure function from what is known; not known is closed. `NetworkProbe`: reads adapters, router address and the Network List Manager off the engine thread, when Windows reports a change and every 5 to 15 seconds. `FirewallManager` installs `WfpEngine.AddClosedNetworkRules` per closed adapter (`FWPM_CONDITION_IP_LOCAL_INTERFACE`), above app rules and below lockdown, new filters before the old ones go. |
 | `Services/RuleHours.cs` | Rules on a schedule (0.99.263). `RuleHours`: is it time, and until when, with the time passed in. `HoursKeeper`: once a second and after every change it compares what should be blocked with the filters that exist; there is no timer to miss. A program's hours are an extra `BlockApplication` beside its rule (`StoreData.ProgramHours`), installed before any allow at start-up, repair, import and protection on. A custom rule with hours is installed or removed by the clock. With Protect settings on, the time zone is kept in `StoreData.HoursZone`, because every Windows user may change it. |
 | `Services/SecurityCheck.cs` | The Security page's check card and the Overview's line (0.99.260): a pure function from facts to lines, where null means "not known" and is never fine. The window reads the facts when a page opens or something changes, and its buttons use the existing switches. |
@@ -185,7 +187,7 @@ terminating match ends evaluation. The ordering, from the top:
 | Highest 64-bit value | A program's **Block device-local** (0.99.270): it has to outrank the loopback permit |
 | `0x0F` | Loopback permit |
 | `0x0E` | Lockdown |
-| `0x0C` | Block rules - per-app and custom |
+| `0x0C` | Block rules - per-app, custom, and blocked devices |
 | `0x0B` | Allow rules - per-app, custom, and GunWall's own self-permit |
 | `0x08` | Zero-Trust block-all baseline |
 

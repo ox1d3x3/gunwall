@@ -15,6 +15,44 @@ All notable changes to GunWall are recorded here. Format follows
 
 ---
 
+## [0.99.279] — 2026-12-29
+
+### Added
+- Network scan: a double-click, or Enter, opens a panel with everything known about a device and the
+  programs that are connected to it now.
+- **Block this device** in that panel: this PC and the device can no longer reach each other, over IPv4 and
+  IPv6. The block follows the device when it gets another address, and is lifted from an address that
+  somebody else has now. The router, the DNS server and the DHCP server of this PC cannot be blocked; a
+  blocked device that becomes one of them is let through, with a notice, for as long as it is.
+- Blocked devices are at the top of the list, also before a scan and while they are switched off.
+- The packet log gives *Blocked device* and its name as the reason, and no popup asks about a connection
+  to a blocked device.
+
+### Changed
+- Network scan: the note is edited from the panel or the right-click menu.
+- Network scan: in a narrow window the least important columns give way; the panel shows what they held.
+
+---
+
+## [0.99.278] — 2026-12-29
+
+### Added
+- A radar while the network is scanned, with a dot for each device as it answers.
+- The Overview's heading decrypts itself when it is first seen and when the state changes. It does not
+  move when Windows' animation effects are off.
+
+### Changed
+- Network scan: devices are listed as soon as they are found and get their names as these arrive.
+- The Overview's **Network** line says *Home* or *Public*. The network's name is in its tooltip.
+
+### Fixed
+- Network scan: the progress stood at 99% for seconds while names were looked up. Names are now asked
+  for while the sweep is still running.
+- Network scan: no device was listed when listening for announced names (mDNS) failed.
+- Network scan: starting a scan from the search box while one was running ran both at once.
+
+---
+
 ## [0.99.277] — 2026-12-29
 
 ### Fixed

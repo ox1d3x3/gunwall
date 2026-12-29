@@ -346,6 +346,8 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
             return "Hours \u2014 blocked" + (hours.UntilUtc is { } on ? $" until {RuleHours.At(on)}" : "");
         }
 
+        if (BlockedDeviceAt(remoteAddress) is { } device) { blocked = true; return "Blocked device \u2014 " + device; }
+
         foreach (var r in _data.CustomRules)   // first enabled match, filter order
         {
             if (!r.Enabled || !r.Applied) continue;
@@ -2475,6 +2477,8 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         foreach (var id in _data.BlocklistFilterIds) yield return id;
         foreach (var id in _data.EntityReactiveFilters) yield return id;
         foreach (var id in _data.NetworkFilterIds) yield return id;
+        foreach (var x in _data.DeviceAddresses)
+            foreach (var id in x.FilterIds) yield return id;
         foreach (var p in _data.ProgramHours)
             foreach (var id in p.FilterIds) yield return id;
         foreach (var r in _data.Rules)
@@ -3561,6 +3565,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         + _data.LockdownFilterIds.Count
         + _data.SelfFilterIds.Count
         + _data.NetworkFilterIds.Count
+        + _data.DeviceAddresses.Sum(x => x.FilterIds.Count)
         + _data.ProgramHours.Sum(p => p.FilterIds.Count)
         + _data.ScopeFilters.Values.Sum(v => v.Count);
 
@@ -3693,6 +3698,14 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         made += blocklist.Count;
         _data.NetworkFilterIds = NewNetworkFilters();
         made += _data.NetworkFilterIds.Count;
+        foreach (var x in _data.DeviceAddresses) x.FilterIds = new List<ulong>();
+        if (_data.BlockedDevices.Count > 0)
+        {
+            // The saved addresses at once; who has them now is asked within seconds.
+            try { ApplyDevices(LookAtLan.Invoke(new(), OwnDnsServers(), false, 0)); }
+            catch (Exception ex) { DiagnosticLog.LogException("Reinstall/blocked devices", ex); }
+        }
+        made += _data.DeviceAddresses.Sum(x => x.FilterIds.Count);
         KeepHours();   // the custom rules whose time it is
         return made + _data.CustomRules.Where(c => c.Hours != null).Sum(c => c.FilterIds.Count);
     }
@@ -4898,6 +4911,116 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         return ids;
     }
 
+    // ---------------------------------------------- blocked devices (0.99.279)
+    private const long DeviceLookMs = 5_000;
+    private DeviceKeeper? _devices;
+    private DeviceKeeper Devices => _devices ??= new DeviceKeeper((address, adapter) => _engine.AddDeviceBlock(address, adapter), RemoveHoursFilters);
+    /// <summary>Bench only: something else than this PC's network.</summary>
+    internal Func<List<(string Address, ulong Luid)>, IReadOnlyList<string>, bool, int, LanView> LookAtLan = LanProbe.Look;
+    private readonly List<UpkeepNotice> _deviceNotices = new();
+    private LanView? _lan;
+    private long? _lanLookedMs;
+    private int _lanLooking;
+    private volatile bool _lanMoved;
+    private bool _lanWatched;
+    /// <summary>Goes up when a blocked device's line changed.</summary>
+    public int DeviceChanges { get; private set; }
+    private string _deviceRows = "";
+
+    public string? BlockedDeviceAt(string address) => DeviceKeeper.NameAt(_data, address);
+
+    public List<BlockedDeviceRow> GetBlockedDevices() { lock (_dataLock) return Devices.Rows(_data, Environment.TickCount64); }
+
+    public void BlockDevice(string mac, string name)
+    {
+        string key = MacKey(mac);
+        if (!DeviceKeeper.ValidMac(key)) throw new ArgumentException("This device has no hardware address GunWall can follow.");
+        var view = LookAtLan.Invoke(new(), OwnDnsServers(), true, 1_500);   // before the lock: it may wait for the router
+        lock (_dataLock)
+        {
+            if (_data.BlockedDevices.Any(d => d.Mac == key)) return;
+            if (_data.BlockedDevices.Count >= DeviceKeeper.MaxDevices) throw new InvalidOperationException($"{DeviceKeeper.MaxDevices} devices are blocked already. Allow one first.");
+            if (DeviceKeeper.WhyNot(view, key) is { Length: > 0 } why) throw new InvalidOperationException(why);
+            // A new list each time: the packet log reads the old one meanwhile.
+            _data.BlockedDevices = _data.BlockedDevices.Append(new BlockedDevice { Mac = key, Name = DeviceKeeper.CleanName(name), SinceUtc = DateTime.UtcNow }).ToList();
+            ApplyDevices(view);
+            SaveStore();
+        }
+        DiagnosticLog.Log($"Blocked devices: one more, {_data.BlockedDevices.Count} now.");
+    }
+
+    public void UnblockDevice(string mac)
+    {
+        string key = MacKey(mac);
+        var view = LookAtLan.Invoke(new(), OwnDnsServers(), false, 0);
+        lock (_dataLock)
+        {
+            if (_data.BlockedDevices.All(d => d.Mac != key)) return;
+            _data.BlockedDevices = _data.BlockedDevices.Where(d => d.Mac != key).ToList();
+            ApplyDevices(view);
+            SaveStore();
+        }
+        DiagnosticLog.Log($"Blocked devices: one less, {_data.BlockedDevices.Count} now.");
+    }
+
+    /// <summary>Once a second, with the other upkeep; it looks at the network every five, and
+    /// only while a device is blocked.</summary>
+    public List<UpkeepNotice> WatchDevices(long nowMs)
+    {
+        lock (_dataLock)
+        {
+            if (_data.BlockedDevices.Count == 0 && _data.DeviceAddresses.Count == 0) { ListenToLan(false); return new(); }
+            ListenToLan(true);
+            if ((_lanMoved || _lanLookedMs is not { } last || nowMs - last >= DeviceLookMs) && Interlocked.Exchange(ref _lanLooking, 1) == 0)
+            {
+                _lanMoved = false;
+                _lanLookedMs = nowMs;
+                var ask = Devices.Questions(_data, _lan, nowMs);
+                var dns = OwnDnsServers();
+                _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        var view = LookAtLan.Invoke(ask, dns, false, 4_000);
+                        OnEngineContext(() => { lock (_dataLock) if (ApplyDevices(view)) SaveStore(); });
+                    }
+                    catch (Exception ex) { DiagnosticLog.LogException("Blocked devices", ex); }
+                    finally { Volatile.Write(ref _lanLooking, 0); }
+                });
+            }
+            var list = _deviceNotices.ToList();
+            _deviceNotices.Clear();
+            return list;
+        }
+    }
+
+    private bool ApplyDevices(LanView view)
+    {
+        _lan = view;
+        long now = Environment.TickCount64;
+        bool changed = Devices.Apply(_data, view, now, _deviceNotices);
+        string rows = System.Text.Json.JsonSerializer.Serialize(Devices.Rows(_data, now));
+        if (rows != _deviceRows) { _deviceRows = rows; DeviceChanges++; }
+        return changed;
+    }
+
+    private void OnLanMoved(object? sender, EventArgs e) => _lanMoved = true;
+
+    private void ListenToLan(bool on)
+    {
+        if (on == _lanWatched) return;
+        _lanWatched = on;
+        if (on) System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnLanMoved;
+        else System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= OnLanMoved;
+    }
+
+    /// <summary>GunWall's resolver stands between the adapters and the server it asks.</summary>
+    private IReadOnlyList<string> OwnDnsServers() => _data.DnsRedirectActive ? new[] { DnsResolverUpstream } : Array.Empty<string>();
+
+    public string DeviceReport() => _data.BlockedDevices.Count == 0 ? "Blocked devices: none."
+        : $"Blocked devices: {_data.BlockedDevices.Count}, {_data.DeviceAddresses.Count} address(es) with {_data.DeviceAddresses.Sum(x => x.FilterIds.Count)} filter(s). "
+          + string.Join(" ", GetBlockedDevices().Select(d => d.Note).Where(n => n.Length > 0).Distinct());
+
     // ---------------------------------------------- rules on a schedule (0.99.263)
     private const int MaxProgramHours = 500;
     private const long ZoneEveryMs = 30_000;
@@ -5235,6 +5358,11 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
             const string networks = nameof(StoreData.KnownNetworks);
             if (!obj.ContainsKey(networks)) return $"(config omitted: redaction target '{networks}' not found)";
             obj[networks] = $"({_data.KnownNetworks.Count} known, {_data.KnownNetworks.Count(n => n.Home)} home)";
+            foreach (var (name, count) in new[] { (nameof(StoreData.BlockedDevices), _data.BlockedDevices.Count), (nameof(StoreData.DeviceAddresses), _data.DeviceAddresses.Count) })
+            {
+                if (!obj.ContainsKey(name)) return $"(config omitted: redaction target '{name}' not found)";
+                obj[name] = $"({count})";
+            }
 
             return obj.ToJsonString(
                 new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
@@ -6369,6 +6497,9 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         imported.DnsSavedAdapters = _data.DnsSavedAdapters;
         imported.KnownNetworks = _data.KnownNetworks;        // where this PC has been (0.99.262)
         imported.NetworkFilterIds = new();
+        // Where this PC saw the devices that stay blocked (0.99.279).
+        imported.DeviceAddresses = _data.DeviceAddresses.Where(x => imported.BlockedDevices.Any(d => d.Mac == x.Mac))
+            .Select(x => x with { FilterIds = new() }).ToList();
         // Filter numbers in the file are another PC's or another day's.
         foreach (var p in imported.ProgramHours) (p.FilterIds, p.Blocked) = (new(), false);
         foreach (var c in imported.CustomRules.Where(c => c.Hours != null)) (c.FilterIds, c.HoursOn, c.Applied) = (new(), false, false);
@@ -6616,6 +6747,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         _disposed = true;
         _uploads?.Close(DateTime.UtcNow);
         _probe?.Dispose();
+        ListenToLan(false);
         _history?.Dispose();   // its last write, while locations can still be looked up
         foreach (var t in _tempTimers.Values) { try { t.Dispose(); } catch { } }
         _tempTimers.Clear();

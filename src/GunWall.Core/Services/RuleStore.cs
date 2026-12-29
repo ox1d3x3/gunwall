@@ -276,6 +276,7 @@ public sealed class RuleStore
         var json = JsonSerializer.SerializeToNode(data, JsonOpts)!.AsObject();
         json.Remove(nameof(StoreData.KnownNetworks));
         json.Remove(nameof(StoreData.NetworkFilterIds));
+        json.Remove(nameof(StoreData.DeviceAddresses));   // the devices go with it, not where they were seen
         File.WriteAllText(filePath, json.ToJsonString(JsonOpts));
     }
 
@@ -299,6 +300,10 @@ public sealed class RuleStore
         data.DnsSavedAdapters = new();
         data.KnownNetworks = new();
         data.NetworkFilterIds = new();
+        data.DeviceAddresses = new();
+        data.BlockedDevices = data.BlockedDevices.Where(d => DeviceKeeper.ValidMac(d.Mac = FirewallManager.MacKey(d.Mac)))
+            .DistinctBy(d => d.Mac).Take(DeviceKeeper.MaxDevices).ToList();
+        foreach (var d in data.BlockedDevices) d.Name = DeviceKeeper.CleanName(d.Name);
         return data;
     }
 
@@ -461,6 +466,10 @@ public sealed class StoreData
     public bool NetworkModesEnabled { get; set; }
     public List<KnownNetwork> KnownNetworks { get; set; } = new();
     public List<ulong> NetworkFilterIds { get; set; } = new();
+
+    /// <summary>Blocked devices (0.99.279), and the addresses this PC saw them with.</summary>
+    public List<BlockedDevice> BlockedDevices { get; set; } = new();
+    public List<DeviceAddress> DeviceAddresses { get; set; } = new();
 
     /// <summary>Programs with hours (0.99.263), and the time zone they are kept in while
     /// Protect settings is on; "" otherwise.</summary>

@@ -648,7 +648,8 @@
                                 Background="Transparent" FontSize="12.5" FontWeight="SemiBold"
                                 Foreground="{DynamicResource TextPrimary}"
                                 ToolTip="Open the security check on the Security page" />
-                        <!-- Home and public networks (0.99.262): only while they are on. -->
+                        <!-- Home and public networks (0.99.262): only while they are on.
+                             The state alone; the network's name is the tooltip (0.99.278). -->
                         <TextBlock Grid.Row="6" Grid.Column="0" x:Name="MetaNetworkLabel" Text="Network" FontSize="12.5"
                                    Foreground="{DynamicResource TextTertiary}" Margin="0,9,0,0" Visibility="Collapsed" />
                         <TextBlock Grid.Row="6" Grid.Column="1" x:Name="MetaNetwork" FontSize="12.5" FontWeight="SemiBold"
@@ -2912,6 +2913,7 @@
             <Grid x:Name="PanelNetwork" Visibility="Collapsed">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <Grid Grid.Row="0" Margin="0,0,0,16">
@@ -2931,10 +2933,19 @@
                                 Padding="16,8" Click="ScanNetwork_Click" />
                     </StackPanel>
                 </Grid>
-                <Border Grid.Row="1" Padding="0">
-                    <ListView x:Name="DevicesList" AutomationProperties.Name="Network devices" gw:Table.EmptyTitle="No devices found" gw:Table.EmptyText="Run a scan to look for other hosts on your network." VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" MouseDoubleClick="DeviceNote_Edit" PreviewKeyDown="DevicesList_KeyDown">
+                <!-- Only while a scan runs (0.99.278): the list fills underneath it. -->
+                <Border Grid.Row="1" x:Name="ScanStage" Height="236" ClipToBounds="True" Visibility="Collapsed">
+                    <gw:ScanRadar x:Name="ScanRadar" Width="216" Height="216" VerticalAlignment="Top" />
+                </Border>
+                <Grid Grid.Row="2" PreviewKeyDown="DevicePanel_KeyDown">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <Border Padding="0">
+                    <Border.RenderTransform><TranslateTransform x:Name="DevicesShift" /></Border.RenderTransform>
+                    <ListView x:Name="DevicesList" AutomationProperties.Name="Network devices" gw:Table.EmptyTitle="No devices found" gw:Table.EmptyText="Run a scan to look for other hosts on your network." VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" MouseDoubleClick="Device_Open" SelectionChanged="Device_Selected" PreviewKeyDown="DevicesList_KeyDown">
                         <ListView.ContextMenu>
                             <ContextMenu>
+                                <MenuItem Header="Details..." InputGestureText="Enter" Click="DeviceDetails_Click" />
+                                <Separator />
                                 <MenuItem Header="Copy name" Click="CopyDeviceName_Click" />
                                 <MenuItem Header="Copy IP address" Click="CopyDeviceIp_Click" />
                                 <MenuItem Header="Copy MAC address" Click="CopyDeviceMac_Click" />
@@ -2991,22 +3002,37 @@
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn Header="MAC ADDRESS" Width="132" gw:Table.SortBy="Mac">
+                                <GridViewColumn Header="MAC ADDRESS" Width="132" gw:Table.Goes="4" gw:Table.SortBy="Mac">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
                                             <TextBlock Text="{Binding Mac}" Style="{StaticResource DataCell}" />
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn Header="HOST" Width="240" gw:Table.Min="64" gw:Table.SortBy="Host" DisplayMemberBinding="{Binding Host}" />
-                                <GridViewColumn Header="VENDOR" Width="200" gw:Table.Min="76" gw:Table.SortBy="Vendor" DisplayMemberBinding="{Binding Vendor}" />
-                                <GridViewColumn Header="LIKELY OS" Width="170" gw:Table.Min="80" gw:Table.SortBy="Os" DisplayMemberBinding="{Binding Os}" />
-                                <GridViewColumn Header="FLAGS" Width="140" gw:Table.Min="69" gw:Table.SortBy="Kind" DisplayMemberBinding="{Binding Kind}" />
-                                <GridViewColumn Header="YOUR NOTE" Width="220" gw:Table.Min="80" gw:Table.SortBy="Note">
+                                <GridViewColumn Header="HOST" Width="240" gw:Table.Min="64" gw:Table.Goes="1" gw:Table.SortBy="Host" DisplayMemberBinding="{Binding Host}" />
+                                <GridViewColumn Header="VENDOR" Width="200" gw:Table.Min="76" gw:Table.Goes="5" gw:Table.SortBy="Vendor" DisplayMemberBinding="{Binding Vendor}" />
+                                <GridViewColumn Header="LIKELY OS" Width="170" gw:Table.Min="80" gw:Table.Goes="2" gw:Table.SortBy="Os" DisplayMemberBinding="{Binding Os}" />
+                                <GridViewColumn Header="FLAGS" Width="180" gw:Table.Min="82" gw:Table.SortBy="Flags">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <!-- One line high: text without room beside the pill is left out, not cut to a letter. -->
+                                            <WrapPanel Height="20" ItemHeight="20" ClipToBounds="True" ToolTip="{Binding Flags}">
+                                                <Border x:Name="Pill" CornerRadius="5" Padding="8,2.5" Margin="0,0,8,0" Background="{DynamicResource BlockFill}" Visibility="Collapsed">
+                                                    <TextBlock Text="Blocked" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource BlockText}" />
+                                                </Border>
+                                                <TextBlock Text="{Binding Kind}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                            </WrapPanel>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding Blocked}" Value="True"><Setter TargetName="Pill" Property="Visibility" Value="Visible" /></DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn Header="YOUR NOTE" Width="220" gw:Table.Min="80" gw:Table.Goes="3" gw:Table.SortBy="Note">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
                                             <TextBlock Text="{Binding Note}" TextTrimming="CharacterEllipsis"
-                                                       ToolTip="Double-click the row to edit. Notes follow the device's MAC address, not its IP." />
+                                                       ToolTip="Double-click the row for its details, where the note is edited. Notes follow the device's MAC address, not its IP." />
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
@@ -3014,6 +3040,79 @@
                         </ListView.View>
                     </ListView>
                 </Border>
+
+                <!-- One device (0.99.279), beside the list as on Connections. Its content is a DeviceCard. -->
+                <Border x:Name="DevicePanel" Grid.Column="1" Width="340" Margin="12,0,0,0" Visibility="Collapsed" Style="{StaticResource Card}" Padding="0"
+                        AutomationProperties.Name="Device details">
+                    <Border.Resources>
+                        <BooleanToVisibilityConverter x:Key="Shown" />
+                        <!-- A line without text takes no room. -->
+                        <Style x:Key="Line" TargetType="TextBlock" BasedOn="{StaticResource Muted}">
+                            <Setter Property="TextWrapping" Value="Wrap" />
+                            <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers>
+                        </Style>
+                    </Border.Resources>
+                    <DockPanel>
+                        <Border DockPanel.Dock="Bottom" Padding="18,14" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Divider}">
+                            <StackPanel>
+                                <TextBlock Text="{Binding Reason}" Style="{StaticResource Line}" Margin="0,0,0,10" />
+                                <DockPanel>
+                                    <gw:InfoTip DockPanel.Dock="Right" Text="{Binding Info}" Width="16" Height="16" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                    <Button x:Name="DeviceBlockBtn" Content="{Binding Button}" IsEnabled="{Binding CanPress}" Style="{StaticResource ActionButton}"
+                                            HorizontalAlignment="Stretch" Click="DeviceBlock_Click" />
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="18,14,18,16" Focusable="False">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" VerticalAlignment="Top" Margin="8,-4,0,0" Width="32" Height="32" Padding="0" Background="Transparent" BorderThickness="0"
+                                            ToolTip="Close (Esc)" AutomationProperties.Name="Close the details" Click="DevicePanelClose_Click">
+                                        <Path Data="{DynamicResource IconClose}" Width="11" Height="11" Stretch="Uniform" Stroke="{DynamicResource TextSecondary}" StrokeThickness="1.6"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                    </Button>
+                                    <Border DockPanel.Dock="Right" VerticalAlignment="Top" Margin="8,3,0,0" CornerRadius="5" Padding="8,2.5" Background="{DynamicResource BlockFill}"
+                                            Visibility="{Binding Blocked, Converter={StaticResource Shown}}">
+                                        <TextBlock Text="Blocked" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource BlockText}" />
+                                    </Border>
+                                    <TextBlock Text="{Binding Title}" Style="{StaticResource H2}" TextWrapping="Wrap" />
+                                </DockPanel>
+                                <TextBlock Text="{Binding Sub}" Style="{StaticResource Line}" Margin="0,2,0,0" />
+                                <TextBlock Text="{Binding Status}" Style="{StaticResource Line}" Margin="0,8,0,0" LineHeight="18" />
+
+                                <TextBlock Text="DEVICE" Style="{StaticResource Muted}" FontSize="10.5" Margin="0,18,0,4" />
+                                <ItemsControl ItemsSource="{Binding Facts}" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Margin="0,3,0,0">
+                                                <TextBlock DockPanel.Dock="Left" Text="{Binding Label}" Width="72" Style="{StaticResource Muted}" />
+                                                <Button x:Name="Act" DockPanel.Dock="Right" Content="{Binding Action}" Tag="{Binding}" AutomationProperties.Name="{Binding ActionName}"
+                                                        VerticalAlignment="Top" MinHeight="24" Padding="8,0" Margin="8,-4,0,4" FontSize="11.5" Click="DeviceFact_Click" />
+                                                <TextBlock Text="{Binding Value}" FontSize="12" TextWrapping="Wrap" />
+                                            </DockPanel>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding Action}" Value=""><Setter TargetName="Act" Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <TextBlock Text="TALKING TO THIS PC NOW" Style="{StaticResource Muted}" FontSize="10.5" Margin="0,18,0,4" />
+                                <ItemsControl ItemsSource="{Binding Talking}" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Margin="0,3,0,0">
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding Value}" Style="{StaticResource DataCell}" Margin="8,0,0,0" />
+                                                <TextBlock Text="{Binding Label}" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Label}" />
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+                </Grid>
             </Grid>
 
             <!-- ========== Security & Privacy ========== -->

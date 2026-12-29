@@ -551,7 +551,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             StartUpdateCheckLoop();
             _ = OfferFirstRunDownloadsAsync();
 
-            AboutText.Text = $"GunWall v0.99.277 - free, open-source, no telemetry. " +
+            AboutText.Text = $"GunWall v0.99.279 - free, open-source, no telemetry. " +
                              $"Your profile is saved at: {_firewall.ProfileFolder}";
 
             // Try event-driven detection (kernel net events). If it starts, it
@@ -1295,6 +1295,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         catch (Exception ex) { SampleStepError("EngineUpkeep", ex); }
         try { ShowNetworkLine(); } catch (Exception ex) { SampleStepError("ShowNetworkLine", ex); }
+        try { ShowDevices(); } catch (Exception ex) { SampleStepError("ShowDevices", ex); }
         try { FollowRuleHours(); } catch (Exception ex) { SampleStepError("FollowRuleHours", ex); }
         try { RecordActivity(snap.Conns); } catch (Exception ex) { SampleStepError("RecordActivity", ex); }
         try
@@ -2192,6 +2193,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             else if (n.Site is { } site)
                 ToastWindow.Show($"{ShortSite(site.Name)} is blocked", n.Body.Replace($" ({site.Entry})", ""), n.Level, onClick: () => OpenAt("Alerts"),
                                  actionText: "Allow site", onAction: () => AllowSite(site));
+            else if (n.Program.Length == 0)
+                ToastWindow.Show(n.Title, n.Body, n.Level, onClick: () => OpenAt(n.Category == "network" ? "Network" : "Alerts"));
             else
                 ToastWindow.Show(n.Title, n.Body, n.Level, onClick: () => OpenAt("Alerts"),
                                  actionText: "Show", onAction: () => RevealApp(n.Program));
@@ -6314,6 +6317,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (tag == "Connections") RebuildConnList();
         if (tag == "Traffic") RefreshTraffic();
         if (tag == "History") LoadHistory();
+        if (tag == "Network") ShowDevices();
         if (tag == "Dns") UpdateDnsUi();
         // Written once at startup, before the GeoIP tables finish loading in the
         // background, so it said "not downloaded yet" beside a loaded database
@@ -9240,7 +9244,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         "IP address\tName\tMAC address\tHost\tVendor\tModel\tLikely OS\tFlags\tNote";
 
     private static string DeviceLine(NetworkScanner.Device d) =>
-        string.Join("\t", d.Ip, d.Name, d.Mac, d.Host, d.Vendor, d.Model, d.Os, d.Kind, d.Note);
+        string.Join("\t", d.Ip, d.Name, d.Mac, d.Host, d.Vendor, d.Model, d.Os, d.Flags, d.Note);
 
     /// <summary>The selection, in the order the list shows it. ListView returns
     /// SelectedItems in the order they were CLICKED, so a shift-selected range
@@ -9297,16 +9301,152 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             CopyDeviceRow_Click(sender, e);
             e.Handled = true;
         }
+        else if (e.Key == Key.Enter && DevicesList.SelectedItem is NetworkScanner.Device d)
+        {
+            ShowDevice(d);
+            e.Handled = true;
+        }
     }
 
-    /// <summary>The note editor from the menu. DeviceNote_Edit takes the mouse
-    /// event only because it is wired to double-click; it never reads it.</summary>
-    private void DeviceNoteMenu_Click(object sender, RoutedEventArgs e) =>
-        DeviceNote_Edit(sender, null!);
+    // ---------------------------------------------- one device, and its block (0.99.279)
+    private NetworkScanner.Device? _device;   // what the panel shows; null while it is closed
+    private (List<string> Addresses, string WhyNot)? _deviceSeen;
+    private bool _deviceBusy;
+    private List<BlockedDeviceRow> _blockedDevices = new();
+    private int _deviceChanges = -1;
 
-    private void DeviceNote_Edit(object sender, MouseButtonEventArgs e)
+    private void Device_Open(object sender, MouseButtonEventArgs e)
     {
-        if (DevicesList?.SelectedItem is not Services.NetworkScanner.Device d) return;
+        // Not the heading or the scroll bar.
+        if (e.OriginalSource is DependencyObject at && ItemsControl.ContainerFromElement(DevicesList, at) is ListViewItem { Content: NetworkScanner.Device d }) ShowDevice(d);
+    }
+
+    private void DeviceDetails_Click(object sender, RoutedEventArgs e)
+    {
+        if (DevicesList.SelectedItem is NetworkScanner.Device d) ShowDevice(d);
+    }
+
+    /// <summary>While the panel is open it follows the selection. It stays when a row is replaced.</summary>
+    private void Device_Selected(object sender, SelectionChangedEventArgs e)
+    {
+        if (_device != null && DevicesList.SelectedItem is NetworkScanner.Device d && d != _device) ShowDevice(d);
+    }
+
+    private void DevicePanel_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || _device == null) return;
+        CloseDevice();
+        e.Handled = true;
+    }
+
+    private void DevicePanelClose_Click(object sender, RoutedEventArgs e) => CloseDevice();
+
+    private void CloseDevice()
+    {
+        bool inside = DevicePanel.IsKeyboardFocusWithin;
+        _device = null;
+        DevicePanel.Visibility = Visibility.Collapsed;
+        if (!inside) return;
+        if (DevicesList.SelectedItem is { } row && DevicesList.ItemContainerGenerator.ContainerFromItem(row) is ListViewItem item) item.Focus();
+        else DevicesList.Focus();
+    }
+
+    private async void ShowDevice(NetworkScanner.Device d)
+    {
+        bool other = _device?.Mac != d.Mac;
+        _device = d;
+        if (other) _deviceSeen = null;
+        RefreshDevice();
+        DevicePanel.Visibility = Visibility.Visible;
+        if (d.Mac.Length == 0) return;
+        try
+        {
+            var seen = await System.Threading.Tasks.Task.Run(() => LanProbe.About(d.Mac));
+            if (_device?.Mac != d.Mac) return;
+            _deviceSeen = seen;
+            RefreshDevice();
+        }
+        catch (Exception ex) { Services.DiagnosticLog.LogException("ShowDevice", ex); }
+    }
+
+    private void RefreshDevice()
+    {
+        if (_device is not { } d) return;
+        var card = DeviceCard.Of(d, _blockedDevices.Find(b => b.Mac == d.Mac), _deviceSeen,
+            d.Mac.Length == 0 ? new() : _devices.Where(x => x.Mac == d.Mac && x.Ip.Length > 0).Select(x => x.Ip).ToList(), _lastConns, _deviceBusy);
+        if (DevicePanel.DataContext is DeviceCard was)
+        {
+            // The same lists again: a button in them keeps the keyboard focus.
+            if (was.Facts.SequenceEqual(card.Facts)) card = card with { Facts = was.Facts };
+            if (was.Talking.SequenceEqual(card.Talking)) card = card with { Talking = was.Talking };
+            if (card == was) return;
+        }
+        DevicePanel.DataContext = card;
+    }
+
+    private void DeviceFact_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: DeviceFact fact }) return;
+        if (fact.Action == "Edit") { if (_device is { } d) EditDeviceNote(d); }
+        else CopyText(fact.Value.Replace("\n", Environment.NewLine));
+    }
+
+    private async void DeviceBlock_Click(object sender, RoutedEventArgs e)
+    {
+        if (_device is not { } d || _deviceBusy || DevicePanel.DataContext is not DeviceCard card || !RequireEngine()) return;
+        _deviceBusy = true;
+        RefreshDevice();
+        try
+        {
+            string name = DeviceCard.NameOf(d);
+            await System.Threading.Tasks.Task.Run(() => { if (card.Blocked) _firewall.UnblockDevice(d.Mac); else _firewall.BlockDevice(d.Mac, name); });
+        }
+        catch (Services.Remote.SettingsLockedException) { }   // approval not given: nothing changed
+        catch (Exception ex) { ShowError(ex); }
+        finally
+        {
+            _deviceBusy = false;
+            LoadBlockedDevices();
+            RefreshDevice();
+        }
+    }
+
+    /// <summary>With every snapshot: the list again only when the engine says one changed.</summary>
+    private void ShowDevices()
+    {
+        if (PanelNetwork.Visibility != Visibility.Visible || !_engineReady || _serviceLost) return;
+        if (_firewall.DeviceChanges != _deviceChanges) LoadBlockedDevices();
+        RefreshDevice();
+    }
+
+    private void LoadBlockedDevices()
+    {
+        if (!_engineReady || _serviceLost) return;
+        try
+        {
+            int changes = _firewall.DeviceChanges;   // before the list: a change meanwhile is asked for again
+            _blockedDevices = _firewall.GetBlockedDevices();
+            _deviceChanges = changes;
+            PutBlockedDevices();
+        }
+        catch (Exception ex) { Services.DiagnosticLog.LogException("LoadBlockedDevices", ex); }
+    }
+
+    /// <summary>Blocked devices are in the list without a scan: it is where they are allowed again.</summary>
+    private void PutBlockedDevices()
+    {
+        foreach (var d in _devices.ToList()) PutDevice(d);
+        foreach (var b in _blockedDevices)
+            if (!_devices.Any(d => d.Mac == b.Mac && !d.Unscanned)) PutDevice(NetworkScanner.Device.Of(b));
+    }
+
+    private void DeviceNoteMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (DevicesList.SelectedItem is NetworkScanner.Device d) EditDeviceNote(d);
+    }
+
+    private void EditDeviceNote(NetworkScanner.Device d)
+    {
         if (string.IsNullOrWhiteSpace(d.Mac)) return;
 
         string current = _firewall.GetDeviceNote(d.Mac);
@@ -9336,8 +9476,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             _firewall.SetDeviceNote(d.Mac, dlg.Note);
             // Replace in place so the column updates without a rescan; the record
             // is immutable, which is why this is a swap rather than an assignment.
-            int i = _devices.IndexOf(d);
-            if (i >= 0) _devices[i] = d with { Note = dlg.Note.Trim() };
+            // Found by address: a scan may have put its name in since (0.99.278).
+            if (_devices.FirstOrDefault(x => x.Ip == d.Ip && x.Mac == d.Mac) is { } row) PutDevice(row with { Note = dlg.Note.Trim() });
         }
         catch (Exception ex)
         {
@@ -9382,14 +9522,58 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
     }
 
+    /// <summary>The device's row, in place, so that the other rows keep their selection and the
+    /// list its position; a new one in the order of the addresses.</summary>
+    private void PutDevice(NetworkScanner.Device d)
+    {
+        var blocked = _blockedDevices?.Find(b => b.Mac == d.Mac);
+        d = d with { Blocked = blocked != null, Name = d.Name.Length == 0 && blocked != null ? blocked.Name : d.Name,
+                     Note = d.Unscanned && d.Note.Length == 0 && _firewall != null ? _firewall.GetDeviceNote(d.Mac) : d.Note };
+        int i = 0;
+        while (i < _devices.Count && !_devices[i].SameRow(d)) i++;
+        if (i < _devices.Count)
+        {
+            var was = _devices[i];
+            if (was == d) return;
+            bool selected = DevicesList?.SelectedItem is NetworkScanner.Device s && s == was;
+            if (_device == was) _device = d;
+            if (was.RowOrder == d.RowOrder) _devices[i] = d;
+            else { _devices.RemoveAt(i); Insert(); }
+            if (selected) DevicesList!.SelectedItem = d;
+        }
+        else Insert();
+
+        void Insert()
+        {
+            int at = 0;
+            while (at < _devices.Count && _devices[at].RowOrder.CompareTo(d.RowOrder) < 0) at++;
+            _devices.Insert(at, d);
+        }
+    }
+
+    /// <summary>The radar is there while a scan runs. Then the list slides up into its place in
+    /// 200 ms, moved as drawn, not laid out again.</summary>
+    private void ShowRadar(bool on)
+    {
+        if (on) { ScanStage.Visibility = Visibility.Visible; ScanRadar.Start(); return; }
+        ScanRadar.Stop();
+        double from = ScanStage.IsVisible ? ScanStage.ActualHeight : 0;
+        ScanStage.Visibility = Visibility.Collapsed;
+        if (Animations && from > 0)
+            DevicesShift.BeginAnimation(TranslateTransform.YProperty, new System.Windows.Media.Animation.DoubleAnimation(from, 0, TimeSpan.FromMilliseconds(200))
+                { DecelerationRatio = 0.7, FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop });
+    }
+
     private async void ScanNetwork_Click(object sender, RoutedEventArgs e)
     {
-        bool scanFinished = false;   // see the progress callback below
+        if (!ScanBtn.IsEnabled) return;   // one at a time: the search box and the vendor download ask for one too
+        bool scanFinished = false;   // see the callback below
         try
         {
             ScanBtn.IsEnabled = false;
             ScanBtn.Content = "Scanning...";
             _devices.Clear();
+            PutBlockedDevices();
             // The one table with a real lifecycle: a scan takes seconds and can
             // fail. Everything else here populates in one pass, so it stays on
             // Ready - claiming a loading state that lasts a frame would add a
@@ -9399,19 +9583,23 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             if (!_oui.Loaded && System.IO.File.Exists(OuiCachePath))
                 await System.Threading.Tasks.Task.Run(LoadVendorDatabase);   // first scan: loaded now (0.99.233)
 
-            // Progress arrives through BeginInvoke, so the final "100%" can be
-            // queued just before the scan returns and drawn just AFTER the "Found"
-            // line below - leaving "Scanning... 100%" on screen for good (seen in
-            // 0.99.184). Updates that land after the scan has finished are dropped.
-            var found = await NetworkScanner.ScanAsync(pct =>
-                Dispatcher.BeginInvoke(() =>
-                {
-                    if (scanFinished) return;
-                    if (NetworkSubtitle != null) NetworkSubtitle.Text = $"Scanning... {pct}%";
-                }));
+            // Devices arrive through BeginInvoke, so the last one can be queued just before the
+            // scan returns and handled just AFTER the "Found" line below - leaving "Scanning..."
+            // on screen for good (seen in 0.99.184). What lands after the end is dropped.
+            var there = new HashSet<string>(); int named = 0;
+            ShowRadar(true);
+            var found = await NetworkScanner.ScanAsync(d => Dispatcher.BeginInvoke(() =>
+            {
+                if (scanFinished) return;
+                PutDevice(d);
+                if (!there.Add(d.Ip)) named++;
+                ScanRadar.Add(d.Ip, d.Kind == "Gateway");
+                GunWall.Controls.Table.SetPhase(DevicesList, GunWall.Controls.TablePhase.Ready);
+                if (NetworkSubtitle != null) NetworkSubtitle.Text = $"Scanning... {there.Count} found, names checked for {named}.";
+            }));
             scanFinished = true;
 
-            _devices.ReplaceAll(found);
+            foreach (var d in found) PutDevice(d);
             GunWall.Controls.Table.SetPhase(DevicesList, GunWall.Controls.TablePhase.Ready);
             if (NetworkSubtitle != null)
                 NetworkSubtitle.Text = $"Found {found.Count} device(s) on your local network.";
@@ -9423,7 +9611,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             // exposed before they need to know which call threw, and the mono
             // line is a code to paste rather than a raw exception.
             scanFinished = true;     // a late "100%" must not cover the error line either
-            GunWall.Controls.Table.SetPhase(DevicesList, GunWall.Controls.TablePhase.Error);
+            // Blocked devices stay in sight: here is where they are allowed again.
+            GunWall.Controls.Table.SetPhase(DevicesList, _devices.Count > 0 ? GunWall.Controls.TablePhase.Ready : GunWall.Controls.TablePhase.Error);
             GunWall.Controls.Table.SetErrorText(DevicesList,
                 "Your firewall rules are unaffected and still enforcing - this is the " +
                 "local network scan only. It needs ARP and ICMP, which some networks " +
@@ -9434,6 +9623,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         finally
         {
+            ShowRadar(false);
             ScanBtn.IsEnabled = true;
             ScanBtn.Content = "Scan network";
         }
@@ -10291,6 +10481,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     // ---------------------------------------------- home and public networks (0.99.262)
     private (string Summary, int Changes) _networkShown = ("", 0);
 
+    /// <summary>"Home: name of the network" is the summary; the state is all that fits (0.99.278).</summary>
+    private static string NetworkState(string summary) => summary.Split(':')[0];
+
     /// <summary>The Overview's line, with every snapshot: the engine sends its summary along.
     /// The card is asked for again only when that changed.</summary>
     private void ShowNetworkLine()
@@ -10300,7 +10493,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var shown = (now, _firewall.NetworkChanges);
         if (shown == _networkShown) return;
         _networkShown = shown;
-        MetaNetwork.Text = now;
+        MetaNetwork.Text = NetworkState(now);
         MetaNetwork.ToolTip = now;
         MetaNetworkLabel.Visibility = MetaNetwork.Visibility = now.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         LoadNetworks();
@@ -10376,6 +10569,24 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (NavPackets != null) NavPackets.IsChecked = true;
     }
 
+    private string _heroSeen = "";
+
+    /// <summary>The heading decrypts itself when it is first seen and when the state changes
+    /// (0.99.278), never on a repaint. A fault is said at once.</summary>
+    private void ShowHeroTitle(string title)
+    {
+        bool seen = OnScreen && PanelDashboard.Visibility == Visibility.Visible;
+        if (title == _heroSeen || !seen && HeroTitle.Text == title) return;
+        bool move = Animations && seen && _engineReady && !_serviceLost;
+        GunWall.Controls.DecryptText.Play(HeroTitle, title, move);
+        _heroSeen = seen ? title : "";
+        // Once more from the start when the window has been drawn: while it opens, most of it would pass unseen.
+        if (move) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
+        {
+            if (_heroSeen == title) GunWall.Controls.DecryptText.Play(HeroTitle, title, true);
+        });
+    }
+
     private void UpdateHero()
     {
         using var _perf = PerfMonitor.Measure("UpdateHero");
@@ -10424,7 +10635,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 body = "GunWall is recording what connects but stopping nothing. Turn the firewall on to deny by default and decide app by app."; tone = (System.Windows.Media.Brush)FindResource("WarnText");
             }
 
-            HeroKicker.Text = kicker; HeroTitle.Text = title; HeroBody.Text = body;
+            HeroKicker.Text = kicker; HeroBody.Text = body;
+            ShowHeroTitle(title);
             HeroKicker.Foreground = tone; HeroDot.Fill = tone;
             // HeroPrimary is Resume only, shown only while snoozed. Its other
             // three labels moved to the posture module in 0.99.46, so the local

@@ -749,6 +749,34 @@ public sealed class WfpEngine : IDisposable
         }
     }
 
+    /// <summary>
+    /// One address on one network, both ways, for every program (0.99.279). Without the adapter the
+    /// same private address behind a VPN would be blocked as well. Both directions or none.
+    /// </summary>
+    public List<ulong> AddDeviceBlock(string address, ulong adapter)
+    {
+        if (adapter == 0) throw new ArgumentException("a device rule needs its adapter");
+        // Without an address the rule would match every connection.
+        if (!System.Net.IPAddress.TryParse(address, out var ip) || ip.Equals(System.Net.IPAddress.Any) || ip.Equals(System.Net.IPAddress.IPv6Any))
+            throw new ArgumentException("a device rule needs one address");
+        if (!ProtectionOn.Invoke()) return new List<ulong>();
+        EnsureReady();
+        var ids = new List<ulong>(2);
+        bool four = ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork;
+        try
+        {
+            foreach (var layer in four ? new[] { FWPM_LAYER_ALE_AUTH_CONNECT_V4, FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4 }
+                                       : new[] { FWPM_LAYER_ALE_AUTH_CONNECT_V6, FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6 })
+                ids.Add(BuildConditionedFilter(layer, AppBlockWeight, FWP_ACTION_BLOCK, "Any", ip.ToString(), 0, "GunWall blocked device", adapter: adapter));
+            return ids;
+        }
+        catch
+        {
+            foreach (ulong id in ids) TryDeleteFilter(id);
+            throw;
+        }
+    }
+
     /// <summary>Which end of a connection has the service's port: the other side when this PC
     /// connects, this PC when somebody connects to it. Until 0.99.270 it was always the other side,
     /// so "Block inbound Remote Desktop" matched only a caller that itself used port 3389.</summary>
@@ -1416,7 +1444,22 @@ public sealed class WfpEngine : IDisposable
 
             // Remote address condition. Accepts a single IPv4 (treated as /32)
             // or CIDR notation like 192.168.1.0/24 to match a whole subnet.
-            if (!string.IsNullOrEmpty(remoteAddress))
+            if ((layer == FWPM_LAYER_ALE_AUTH_CONNECT_V6 || layer == FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6) && !string.IsNullOrEmpty(remoteAddress))
+            {
+                // One IPv6 address (0.99.279), as AddRangeBlockFilterV6 writes it.
+                var v6 = new FWP_V6_ADDR_AND_MASK { addr = System.Net.IPAddress.Parse(remoteAddress).GetAddressBytes(), prefixLength = 128 };
+                if (v6.addr.Length != 16) throw new FormatException("not an IPv6 address");
+                IntPtr v6Ptr = Marshal.AllocHGlobal(Marshal.SizeOf<FWP_V6_ADDR_AND_MASK>());
+                Marshal.StructureToPtr(v6, v6Ptr, false);
+                holds.Add(v6Ptr);
+                conds.Add(new FWPM_FILTER_CONDITION0
+                {
+                    fieldKey = FWPM_CONDITION_IP_REMOTE_ADDRESS,
+                    matchType = FWP_MATCH_EQUAL,
+                    conditionValue = new FWP_CONDITION_VALUE0 { type = FWP_V6_ADDR_MASK, value = (ulong)v6Ptr.ToInt64() }
+                });
+            }
+            else if (!string.IsNullOrEmpty(remoteAddress))
             {
                 string addrPart = remoteAddress;
                 uint maskBits = 0xFFFFFFFF; // /32 default

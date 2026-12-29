@@ -713,7 +713,8 @@ disturbing the rest.
 ## 12. Network scanner
 
 **Network scan → Scan network** sweeps your local subnet and lists every device it
-finds.
+finds. A device appears as soon as it is found, on the radar and in the list; its name follows when it
+has been looked up. The radar closes when the scan is over.
 
 | Column | Where it comes from |
 |---|---|
@@ -723,7 +724,7 @@ finds.
 | Host | Reverse DNS, falling back to NetBIOS, then the device's own `.local` name (mDNS) |
 | Vendor | The manufacturer registered for the MAC address — needs the IEEE database from **Settings → Additional data** |
 | Likely OS | Inferred from the ping reply's TTL |
-| Flags | Gateway role, or a randomised MAC |
+| Flags | *Blocked*, and the gateway role or a randomised MAC |
 | Your note | A label of your own, kept against the device's MAC address |
 
 **Names need the device to announce one.** Chromecasts, Google and Apple TVs,
@@ -732,6 +733,27 @@ iPhones usually do. Many Windows PCs, cheap IoT plugs and devices on a guest
 network do not, and some routers block mDNS between Wi-Fi and Ethernet — those
 rows stay blank, which means nothing was announced rather than that something
 failed. GunWall only asks; it never announces anything itself.
+
+**Double-click a device**, or select it and press **Enter**, for its details: every address, maker, model,
+your note, and the programs on this PC that are connected to it now. While the panel is open it shows the
+device you select. **Esc** closes it.
+
+**Block this device** cuts this PC off from the device, in both directions and for every program. It works at
+once; **Allow this device** in the same place lifts it, and your other rules decide again.
+
+- The device keeps its Wi-Fi and its internet. Only the router can take those away.
+- The block belongs to the device's hardware address. When the device gets another address, that one is
+  blocked within seconds of the device using it, and an address that another device has now is let go.
+- A device that changes its hardware address is a new device to GunWall. Phones do this by default, usually
+  once per network; the panel says when a device uses such an address.
+- Devices behind a Wi-Fi repeater can share one hardware address. Blocking one blocks all of them; the panel
+  says how many there are.
+- The router, and a device this PC uses for DNS or gets its address from, cannot be blocked: the internet
+  would stop. If a blocked device becomes one of these, for example a phone that is now your hotspot, its
+  block is paused for that time and GunWall says so.
+- Blocked devices are at the top of the list, also before a scan and while they are switched off.
+- Protection off or paused means that device blocks are off as well. With **Protect settings** on, allowing a
+  device again needs approval.
 
 **Right-click a device** to copy its name, IP, MAC, vendor or host name, the whole row,
 or every device as tab-separated text. **Ctrl+C** copies the selected rows.

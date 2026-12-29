@@ -104,6 +104,13 @@ public interface IEngine
     [EngineAccess(Access.Read)] NetworkView GetNetworks();
     [EngineAccess(Access.Loosen)] void MakeNetworkHome(string id);
     [EngineAccess(Access.Tighten)] void MakeNetworkPublic(string id);
+    // Blocked devices (0.99.279).
+    [EngineAccess(Access.Read)] int DeviceChanges { get; }
+    [EngineAccess(Access.Read)] List<BlockedDeviceRow> GetBlockedDevices();
+    /// <summary>Cuts this PC off from a device, both ways. Throws with the reason when it must not:
+    /// the router, the DNS server, this PC.</summary>
+    [EngineAccess(Access.Tighten)] void BlockDevice(string mac, string name);
+    [EngineAccess(Access.Loosen)] void UnblockDevice(string mac);
     // Rules on a schedule (0.99.263).
     [EngineAccess(Access.ReadProfile)] IReadOnlyList<ProgramHours> GetProgramHours();
     /// <summary>The first hours of a program: they only take away. Refused when it has some.</summary>

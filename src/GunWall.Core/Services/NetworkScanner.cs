@@ -18,8 +18,22 @@ public sealed class NetworkScanner
 {
     public sealed record Device(string Ip, string Mac, string Host, string Os = "",
                                string Kind = "", string Vendor = "", string Note = "",
-                               string Name = "", string Model = "", string Services = "")
+                               string Name = "", string Model = "", string Services = "",
+                               bool Blocked = false, bool Unscanned = false)
     {
+        /// <summary>Listed because it is blocked, not because the scan found it (0.99.279).</summary>
+        public static Device Of(BlockedDeviceRow b) => new(b.Addresses.FirstOrDefault(a => !a.Contains(':')) ?? "", b.Mac, "",
+            Kind: b.Here ? "" : "not seen now", Name: b.Name, Blocked: true, Unscanned: true);
+
+        /// <summary>The same row of the list. An address alone may be somebody else's by now.</summary>
+        public bool SameRow(Device other) => Unscanned || other.Unscanned ? Mac == other.Mac : Ip == other.Ip;
+
+        /// <summary>The list's own order: blocked ones on top.</summary>
+        public (bool, uint) RowOrder => (!Blocked, IpOrder);
+
+        /// <summary>FLAGS as text, for sorting and copying.</summary>
+        public string Flags => Blocked ? ("Blocked " + Kind).TrimEnd() : Kind;
+
         /// <summary>Tooltip for the NAME column: where the name came from, the
         /// model and what the device announced. Null when there is nothing to
         /// add, so no empty tooltip box appears.</summary>
@@ -28,7 +42,7 @@ public sealed class NetworkScanner
             get
             {
                 var lines = new List<string>();
-                if (Name.Length > 0) lines.Add("Announced by the device on your network (mDNS / Bonjour).");
+                if (Name.Length > 0 && !Blocked) lines.Add("Announced by the device on your network (mDNS / Bonjour).");
                 if (Model.Length > 0) lines.Add("Model: " + Model);
                 if (Services.Length > 0) lines.Add("Announces: " + Services);
                 return lines.Count == 0 ? null : string.Join("\n", lines);
@@ -81,127 +95,128 @@ public sealed class NetworkScanner
         return "";
     }
 
-    public static async Task<List<Device>> ScanAsync(Action<int>? progress = null)
+    /// <summary>Everything a scan asks the network and Windows for, so that its order can be
+    /// checked without a network.</summary>
+    internal sealed record Net(Func<List<string>> Prefixes, Func<string, Task<int>> Ping, Func<IEnumerable<(string Ip, string Mac)>> Neighbours,
+        Func<Task<Dictionary<string, MdnsResolver.Info>>> Announced, Func<string, Task<string>> HostName, Func<string, Task<string>> AskName);
+
+    private static readonly Net Real = new(GetLocalSubnetPrefixes, PingAsync, ReadArpTable,
+        () => MdnsResolver.DiscoverAsync(TimeSpan.FromMilliseconds(1200)), ResolveHostAsync,
+        ip => MdnsResolver.ReverseNameAsync(ip, TimeSpan.FromMilliseconds(900)));
+
+    /// <summary>Finds the devices. <paramref name="found"/> is called twice for each, on any
+    /// thread: when it is there, and again once its name was looked up.</summary>
+    public static Task<List<Device>> ScanAsync(Action<Device>? found = null) => Task.Run(() => ScanAsync(found, Real));
+
+    internal static async Task<List<Device>> ScanAsync(Action<Device>? found, Net net)
     {
-        var devices = new List<Device>();
-        try
+        // Gather every private /24 the machine sits on (across all adapters).
+        var prefixes = net.Prefixes();
+        if (prefixes.Count == 0) prefixes.Add("192.168.1."); // sensible fallback
+
+        // Cleared per scan: a device that has since gone, or been replaced at
+        // the same address, must not inherit the previous run's reading.
+        _ttl.Clear();
+
+        // mDNS discovery runs alongside the ping sweep rather than after it,
+        // so it adds little or nothing to the scan time (0.99.181).
+        var mdnsTask = AnnouncedAsync(net);
+        var pings = Task.WhenAll(prefixes.SelectMany(prefix => Enumerable.Range(1, 254).Select(i => Task.Run(async () =>
         {
-            // Gather every private /24 the machine sits on (across all adapters).
-            var prefixes = GetLocalSubnetPrefixes();
-            if (prefixes.Count == 0) prefixes.Add("192.168.1."); // sensible fallback
+            string ip = prefix + i;
+            try { if (await net.Ping(ip) is > 0 and var ttl) _ttl[ip] = ttl; } catch { }
+        }))));
 
-            int totalHosts = prefixes.Count * 254;
-            int done = 0;
-            // Cleared per scan: a device that has since gone, or been replaced at
-            // the same address, must not inherit the previous run's reading.
-            _ttl.Clear();
-
-            // mDNS discovery runs alongside the ping sweep rather than after it,
-            // so it adds little or nothing to the scan time (0.99.181).
-            var mdnsTask = MdnsResolver.DiscoverAsync(TimeSpan.FromMilliseconds(1200));
-
-            var pingTasks = new List<Task>();
-
-            foreach (var prefix in prefixes)
-            {
-                for (int i = 1; i <= 254; i++)
-                {
-                    string ip = prefix + i;
-                    pingTasks.Add(Task.Run(async () =>
-                    {
-                        try
-                        {
-                            using var p = new Ping();
-                            // Pinging forces an ARP exchange even if ICMP is
-                            // dropped, so the device still lands in the ARP table.
-                            var reply = await p.SendPingAsync(ip, 600);
-                            // The reply carries the sender's remaining TTL, which
-                            // is the only free identifying signal in this exchange.
-                            // It was being discarded. Options is null on some
-                            // failure paths, hence the null-conditional.
-                            if (reply?.Status == IPStatus.Success && reply.Options != null)
-                                _ttl[ip] = reply.Options.Ttl;
-                        }
-                        catch { }
-                        finally
-                        {
-                            int d = System.Threading.Interlocked.Increment(ref done);
-                            progress?.Invoke(Math.Min(99, d * 100 / Math.Max(1, totalHosts)));
-                        }
-                    }));
-                }
-            }
-            await Task.WhenAll(pingTasks);
-            var mdns = await mdnsTask;
-            int named = 0, hostDnsNb = 0, hostMdns = 0;
-
-            // Read the ARP table. Include every valid private unicast neighbour
-            // across ALL adapters — do NOT restrict to a single guessed subnet
-            // (that was the bug that hid LAN devices behind a VPN adapter).
-            var seen = new HashSet<string>();
-            var gateways = GetGateways();
-            var arp = ReadArpTable();
-            var resolveTasks = new List<Task>();
-
-            foreach (var (ip, mac) in arp)
+        // The ARP table is read while the pings are out, and each device's name asked for as
+        // soon as it is in there (0.99.278). Every valid private unicast neighbour across ALL
+        // adapters - do NOT restrict to a single guessed subnet (that was the bug that hid LAN
+        // devices behind a VPN adapter).
+        var gateways = GetGateways();
+        var macs = new System.Collections.Concurrent.ConcurrentDictionary<string, string>();
+        var names = new Dictionary<string, Task<(string Host, MdnsResolver.Info? M, bool Announced)>>();
+        for (bool last = false; !last;)
+        {
+            last = pings.IsCompleted;   // asked before the table is read: one more look after the last ping
+            foreach (var (ip, mac) in net.Neighbours())
             {
                 if (!IsRealLanIp(ip)) continue;
-                if (!seen.Add(ip)) continue;
-                string ipLocal = ip;
-                string macLocal = mac;
-                resolveTasks.Add(Task.Run(async () =>
-                {
-                    mdns.TryGetValue(ipLocal, out var m);
-                    // Asked directly only when discovery did not already give a
-                    // host name, and in parallel with reverse DNS / NetBIOS, so a
-                    // silent device costs no extra time.
-                    var direct = m is { Host.Length: > 0 }
-                        ? Task.FromResult("")
-                        : MdnsResolver.ReverseNameAsync(ipLocal, TimeSpan.FromMilliseconds(900));
-                    string host = await ResolveHostAsync(ipLocal);
-                    string mdnsHost = m is { Host.Length: > 0 } ? m.Host : await direct;
-                    // Reverse DNS / NetBIOS keep priority for the HOST column - they
-                    // are what the router or the machine itself registered. mDNS fills
-                    // the blanks, which on a home network is most rows.
-                    if (host.Length > 0) System.Threading.Interlocked.Increment(ref hostDnsNb);
-                    else if (mdnsHost.Length > 0) { host = mdnsHost; System.Threading.Interlocked.Increment(ref hostMdns); }
-                    if (m is { Name.Length: > 0 }) System.Threading.Interlocked.Increment(ref named);
-                    bool isGateway = gateways.Contains(ipLocal);
-
-                    // A known gateway overrides the TTL guess. "Linux / macOS /
-                    // Android" for the router is correct and useless; "Router
-                    // (gateway)" comes from the routing table and is a fact.
-                    string os = isGateway
-                        ? "Router (gateway)"
-                        : (_ttl.TryGetValue(ipLocal, out int t) ? GuessOs(t) : "");
-
-                    string kind = isGateway ? "Gateway"
-                                : IsRandomisedMac(macLocal) ? "Randomised MAC"
-                                : "";
-
-                    string vendor = Oui?.Lookup(macLocal) ?? "";
-                    string note = NoteLookup?.Invoke(macLocal) ?? "";
-                    lock (devices) devices.Add(new Device(ipLocal, macLocal, host, os, kind, vendor, note,
-                        m?.Name ?? "", m?.Model ?? "", m?.Services ?? ""));
-                }));
+                macs[ip] = mac;
+                if (names.ContainsKey(ip)) continue;
+                found?.Invoke(Describe(ip, mac, "", null, gateways));
+                names[ip] = NameAsync(ip);
             }
-            await Task.WhenAll(resolveTasks);
-            devices.Sort((a, b) => CompareIp(a.Ip, b.Ip));
-            // One line per scan, so a report of "no names" shows which source was
-            // silent rather than leaving it to guesswork.
-            DiagnosticLog.Log($"Network scan: {devices.Count} device(s). Names announced over mDNS: {named}. "
-                + $"Host names: reverse DNS or NetBIOS {hostDnsNb}, mDNS {hostMdns}. "
-                + $"mDNS answered for {mdns.Count} address(es).");
-            // One line per device that answered, naming the service its name came
-            // from - so an odd name in a report can be traced to its source (0.99.187).
-            foreach (var (mip, mi) in mdns.OrderBy(k => k.Key, StringComparer.Ordinal).Take(40))
-                DiagnosticLog.Log($"  mDNS {mip}: name '{mi.Name}'"
-                    + (mi.NameFrom.Length > 0 ? $" from {mi.NameFrom}" : "")
-                    + $", host '{mi.Host}', announces [{mi.Services}].");
-            progress?.Invoke(100);
+            if (!last) await Task.WhenAny(pings, Task.Delay(150));
         }
-        catch { /* best effort */ }
+
+        async Task<(string, MdnsResolver.Info?, bool)> NameAsync(string ip)
+        {
+            var asked = net.HostName(ip);   // beside mDNS, so neither adds to the other
+            (await mdnsTask).TryGetValue(ip, out var m);
+            // Asked directly only when discovery did not already give a host name.
+            string mdnsHost = m is { Host.Length: > 0 } ? m.Host : await net.AskName(ip);
+            // Reverse DNS / NetBIOS keep priority for the HOST column - they
+            // are what the router or the machine itself registered. mDNS fills
+            // the blanks, which on a home network is most rows.
+            string host = await asked;
+            bool announced = host.Length == 0 && mdnsHost.Length > 0;
+            if (announced) host = mdnsHost;
+            found?.Invoke(Describe(ip, macs[ip], host, m, gateways));
+            return (host, m, announced);
+        }
+
+        await Task.WhenAll(names.Values);
+        // Once more at the end: by now every ping reply is in, and the last MAC.
+        var devices = names.Select(n => Describe(n.Key, macs[n.Key], n.Value.Result.Host, n.Value.Result.M, gateways)).ToList();
+        devices.Sort((a, b) => CompareIp(a.Ip, b.Ip));
+
+        // One line per scan, so a report of "no names" shows which source was
+        // silent rather than leaving it to guesswork.
+        var mdns = await mdnsTask;
+        int hostMdns = names.Values.Count(n => n.Result.Announced);
+        DiagnosticLog.Log($"Network scan: {devices.Count} device(s). Names announced over mDNS: {devices.Count(d => d.Name.Length > 0)}. "
+            + $"Host names: reverse DNS or NetBIOS {devices.Count(d => d.Host.Length > 0) - hostMdns}, mDNS {hostMdns}. "
+            + $"mDNS answered for {mdns.Count} address(es).");
+        // One line per device that answered, naming the service its name came
+        // from - so an odd name in a report can be traced to its source (0.99.187).
+        foreach (var (mip, mi) in mdns.OrderBy(k => k.Key, StringComparer.Ordinal).Take(40))
+            DiagnosticLog.Log($"  mDNS {mip}: name '{mi.Name}'"
+                + (mi.NameFrom.Length > 0 ? $" from {mi.NameFrom}" : "")
+                + $", host '{mi.Host}', announces [{mi.Services}].");
         return devices;
+    }
+
+    /// <summary>What was announced over mDNS; nothing when that fails, which must not cost the devices.</summary>
+    private static async Task<Dictionary<string, MdnsResolver.Info>> AnnouncedAsync(Net net)
+    {
+        try { return await net.Announced(); }
+        catch (Exception ex) { DiagnosticLog.LogException("Network scan: mDNS", ex); return new(); }
+    }
+
+    /// <summary>Notes come from the engine, which can be away; that must not cost the devices either.</summary>
+    private static string Note(string mac)
+    {
+        try { return NoteLookup?.Invoke(mac) ?? ""; } catch { return ""; }
+    }
+
+    private static Device Describe(string ip, string mac, string host, MdnsResolver.Info? m, HashSet<string> gateways)
+    {
+        // A known gateway overrides the TTL guess. "Linux / macOS /
+        // Android" for the router is correct and useless; "Router
+        // (gateway)" comes from the routing table and is a fact.
+        bool gateway = gateways.Contains(ip);
+        return new Device(ip, mac, host,
+            gateway ? "Router (gateway)" : _ttl.TryGetValue(ip, out int t) ? GuessOs(t) : "",
+            gateway ? "Gateway" : IsRandomisedMac(mac) ? "Randomised MAC" : "",
+            Oui?.Lookup(mac) ?? "", Note(mac), m?.Name ?? "", m?.Model ?? "", m?.Services ?? "");
+    }
+
+    /// <summary>The TTL left in the reply, 0 without one. Pinging forces an ARP exchange even if
+    /// ICMP is dropped, so the device still lands in the ARP table.</summary>
+    private static async Task<int> PingAsync(string ip)
+    {
+        using var p = new Ping();
+        var reply = await p.SendPingAsync(ip, 600);
+        return reply is { Status: IPStatus.Success, Options: not null } ? reply.Options.Ttl : 0;   // Options is null on some failure paths
     }
 
     /// <summary>Every default-gateway address this machine has.
