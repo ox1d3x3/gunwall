@@ -551,7 +551,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             StartUpdateCheckLoop();
             _ = OfferFirstRunDownloadsAsync();
 
-            AboutText.Text = $"GunWall v0.99.279 - free, open-source, no telemetry. " +
+            AboutText.Text = $"GunWall v0.99.280 - free, open-source, no telemetry. " +
                              $"Your profile is saved at: {_firewall.ProfileFolder}";
 
             // Try event-driven detection (kernel net events). If it starts, it
@@ -9175,7 +9175,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 // the network, and if the permit is missing the download fails
                 // against GunWall's own baseline with nothing explaining why.
                 beforeDownload: () => _firewall.EnsureSelfConnectivity(),
-                done: () => { });
+                done: HeroFromStart);
             Grid.SetRow(screen, 1);
             WindowRoot.Children.Add(screen);
         }
@@ -9210,7 +9210,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         {
             var screen = FirstRunScreen.ForUpgrade(from, UpdateService.CurrentVersion,
                 openChangelog: () => Process.Start(new ProcessStartInfo(ChangelogUrl) { UseShellExecute = true }),
-                done: () => { });
+                done: HeroFromStart);
             Grid.SetRow(screen, 1);
             WindowRoot.Children.Add(screen);
         }
@@ -10585,6 +10585,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         {
             if (_heroSeen == title) GunWall.Controls.DecryptText.Play(HeroTitle, title, true);
         });
+    }
+
+    /// <summary>The first-run and the "Updated" screen cover the window: what played behind them was not seen (0.99.280).</summary>
+    private void HeroFromStart()
+    {
+        _heroSeen = "";
+        UpdateHero();
     }
 
     private void UpdateHero()

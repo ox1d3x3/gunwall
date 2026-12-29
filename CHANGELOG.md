@@ -15,6 +15,14 @@ All notable changes to GunWall are recorded here. Format follows
 
 ---
 
+## [0.99.280] — 2026-12-29
+
+### Fixed
+- Overview: on the first start after an update, the heading's animation played behind the *Updated* screen and
+  was over when that was closed. It now starts when the screen is gone.
+
+---
+
 ## [0.99.279] — 2026-12-29
 
 ### Added
