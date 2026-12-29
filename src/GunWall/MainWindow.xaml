@@ -3020,10 +3020,18 @@
                                                 <Border x:Name="Pill" CornerRadius="5" Padding="8,2.5" Margin="0,0,8,0" Background="{DynamicResource BlockFill}" Visibility="Collapsed">
                                                     <TextBlock Text="Blocked" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource BlockText}" />
                                                 </Border>
+                                                <Border x:Name="NewPill" CornerRadius="5" Padding="8,2.5" Margin="0,0,8,0" Background="{DynamicResource InfoFill}" Visibility="Collapsed"
+                                                        ToolTip="Not found by a scan before. The mark stays for a day.">
+                                                    <TextBlock Text="New" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource InfoText}" />
+                                                </Border>
                                                 <TextBlock Text="{Binding Kind}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                             </WrapPanel>
                                             <DataTemplate.Triggers>
-                                                <DataTrigger Binding="{Binding Blocked}" Value="True"><Setter TargetName="Pill" Property="Visibility" Value="Visible" /></DataTrigger>
+                                                <DataTrigger Binding="{Binding New}" Value="True"><Setter TargetName="NewPill" Property="Visibility" Value="Visible" /></DataTrigger>
+                                                <DataTrigger Binding="{Binding Blocked}" Value="True">
+                                                    <Setter TargetName="Pill" Property="Visibility" Value="Visible" />
+                                                    <Setter TargetName="NewPill" Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
                                             </DataTemplate.Triggers>
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>

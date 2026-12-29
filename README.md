@@ -91,7 +91,7 @@ connection was allowed or blocked.
 - A notice when a program uploads far more than it normally does (off until you switch it on)
 - A notice that names the site and the list when a blocklist is why a page does not open, with a button to allow it (off until you switch it on)
 - A searchable history of what each program connected to, kept on this PC only and off until you start it
-- A network scanner that names devices (mDNS / Bonjour names such as *Living Room TV*, host names, manufacturer, likely operating system) lets you add your own notes, and can block a device: this PC and it can no longer reach each other
+- A network scanner that names devices (mDNS / Bonjour names such as *Living Room TV*, host names, manufacturer, likely operating system), marks new ones, lets you add your own notes, and can block a device: this PC and it can no longer reach each other
 - A traffic breakdown by application, host, protocol and country
 
 ### Privacy and DNS

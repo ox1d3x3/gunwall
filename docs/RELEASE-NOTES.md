@@ -7,7 +7,7 @@
 
 </div>
 
-# GunWall 0.99.280 — public beta
+# GunWall 0.99.281 — public beta
 
 A zero-trust application firewall for Windows 11, built on the Windows Filtering
 Platform. Free, MIT-licensed, no telemetry.
@@ -16,8 +16,8 @@ Platform. Free, MIT-licensed, no telemetry.
 
 | File | Use |
 |---|---|
-| `GunWall-0.99.280-setup.exe` | **Recommended.** Installs, upgrades in place keeping your rules, and its uninstaller removes every GunWall filter before deleting anything |
-| `GunWall-0.99.280-setup.exe.sig` | Signature for GunWall's own updater. You do not need it |
+| `GunWall-0.99.281-setup.exe` | **Recommended.** Installs, upgrades in place keeping your rules, and its uninstaller removes every GunWall filter before deleting anything |
+| `GunWall-0.99.281-setup.exe.sig` | Signature for GunWall's own updater. You do not need it |
 | `GunWall.exe` | Portable. Create `portable.txt` beside it to keep the data next to the executable |
 
 Each release lists the SHA-256 of every file. Check yours with
@@ -39,7 +39,7 @@ works too, so turn it off before updating a PC you reach by Remote Desktop.
 A saved custom rule whose port is outside 1 to 65535 is not applied any more. Delete it on the Rules
 page and add it again with the right port.
 
-## New in 0.99.235 to 0.99.280
+## New in 0.99.235 to 0.99.281
 
 - A live **Traffic map**: countries shaded by the data exchanged with them, a line to
   each busy country with download and upload streaks moving along it, and a hover
@@ -72,7 +72,8 @@ page and add it again with the right port.
   page does not open, with a button to allow it. Off until you switch it on in Settings.
 - **Network scan** lists each device as soon as it is found, under a radar, and adds its name when it arrives.
   Double-click a device for its details and to **block** it: this PC and the device can no longer reach
-  each other, also after the device gets another address.
+  each other, also after the device gets another address. A device that was never seen before is marked *New*,
+  and a router, printer or NAS has a button that opens its web page.
 - **Home and public networks**: on a network that is not your home, nobody else on it can
   connect to this PC, and network drives, shared folders and device search are off. GunWall asks
   once per network, and once more when it refuses a network drive: mark your own as home. Off until you turn it on, on the Security page.

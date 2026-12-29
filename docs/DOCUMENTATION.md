@@ -724,7 +724,7 @@ has been looked up. The radar closes when the scan is over.
 | Host | Reverse DNS, falling back to NetBIOS, then the device's own `.local` name (mDNS) |
 | Vendor | The manufacturer registered for the MAC address — needs the IEEE database from **Settings → Additional data** |
 | Likely OS | Inferred from the ping reply's TTL |
-| Flags | *Blocked*, and the gateway role or a randomised MAC |
+| Flags | *Blocked*, *New* (no earlier scan has found it; for a day), and the gateway role or a randomised MAC |
 | Your note | A label of your own, kept against the device's MAC address |
 
 **Names need the device to announce one.** Chromecasts, Google and Apple TVs,
@@ -737,6 +737,14 @@ failed. GunWall only asks; it never announces anything itself.
 **Double-click a device**, or select it and press **Enter**, for its details: every address, maker, model,
 your note, and the programs on this PC that are connected to it now. While the panel is open it shows the
 device you select. **Esc** closes it.
+
+**First seen** and **Last seen** are the times of the scans that found it. The very first scan marks nothing as
+*New*. A device that changes its hardware address is new again. The list, at most 1,000 devices, is in
+`%AppData%\GunWall\devices.json` for each Windows user, or beside the profile in a portable copy. It is not part
+of an exported profile, a backup or a Diagnostics export; to clear it, close GunWall and delete the file.
+
+**Web page** appears for a router, printer or NAS that has one, with **Open** for your browser. To find out,
+GunWall connects once to ports 80 and 443 of the device whose details you open, never to a blocked one.
 
 **Block this device** cuts this PC off from the device, in both directions and for every program. It works at
 once; **Allow this device** in the same place lifts it, and your other rules decide again.

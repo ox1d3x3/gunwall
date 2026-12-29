@@ -19,7 +19,7 @@ public sealed class NetworkScanner
     public sealed record Device(string Ip, string Mac, string Host, string Os = "",
                                string Kind = "", string Vendor = "", string Note = "",
                                string Name = "", string Model = "", string Services = "",
-                               bool Blocked = false, bool Unscanned = false)
+                               bool Blocked = false, bool Unscanned = false, bool New = false)
     {
         /// <summary>Listed because it is blocked, not because the scan found it (0.99.279).</summary>
         public static Device Of(BlockedDeviceRow b) => new(b.Addresses.FirstOrDefault(a => !a.Contains(':')) ?? "", b.Mac, "",
@@ -32,7 +32,7 @@ public sealed class NetworkScanner
         public (bool, uint) RowOrder => (!Blocked, IpOrder);
 
         /// <summary>FLAGS as text, for sorting and copying.</summary>
-        public string Flags => Blocked ? ("Blocked " + Kind).TrimEnd() : Kind;
+        public string Flags => ((Blocked ? "Blocked " : New ? "New " : "") + Kind).TrimEnd();
 
         /// <summary>Tooltip for the NAME column: where the name came from, the
         /// model and what the device announced. Null when there is nothing to

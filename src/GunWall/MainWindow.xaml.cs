@@ -551,7 +551,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             StartUpdateCheckLoop();
             _ = OfferFirstRunDownloadsAsync();
 
-            AboutText.Text = $"GunWall v0.99.280 - free, open-source, no telemetry. " +
+            AboutText.Text = $"GunWall v0.99.281 - free, open-source, no telemetry. " +
                              $"Your profile is saved at: {_firewall.ProfileFolder}";
 
             // Try event-driven detection (kernel net events). If it starts, it
@@ -4948,6 +4948,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     /// </summary>
     private void OnScreenChanged()
     {
+        if (OnScreen && !_probeWanted) _heroSeen = "";   // the heading plays each time the window comes back, as the logo does (0.99.281)
         _probeWanted = OnScreen;   // the freeze probe sleeps while nothing is shown
         if (OnScreen && _warmTimer is { IsEnabled: false }) _warmTimer.Start();   // pages laid out ahead (0.99.244)
         UpdateGraphFrameHook();
@@ -9314,6 +9315,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private bool _deviceBusy;
     private List<BlockedDeviceRow> _blockedDevices = new();
     private int _deviceChanges = -1;
+    private (string Ip, string Url) _deviceWeb = ("", "");
+    private readonly SeenDevices _seenDevices = new(SeenDevices.DefaultPath);
 
     private void Device_Open(object sender, MouseButtonEventArgs e)
     {
@@ -9358,6 +9361,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (other) _deviceSeen = null;
         RefreshDevice();
         DevicePanel.Visibility = Visibility.Visible;
+        LookForWebPage(d);
         if (d.Mac.Length == 0) return;
         try
         {
@@ -9369,11 +9373,26 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         catch (Exception ex) { Services.DiagnosticLog.LogException("ShowDevice", ex); }
     }
 
+    /// <summary>One connection to port 80 and one to 443, closed again: only for the device whose details are opened.</summary>
+    private async void LookForWebPage(NetworkScanner.Device d)
+    {
+        if (d.Ip.Length == 0 || _deviceWeb.Ip == d.Ip || _blockedDevices.Exists(b => b.Mac == d.Mac)) return;
+        try
+        {
+            string url = await DeviceWeb.FindAsync(d.Ip);
+            if (_device?.Ip != d.Ip) return;
+            _deviceWeb = (d.Ip, url);
+            RefreshDevice();
+        }
+        catch (Exception ex) { Services.DiagnosticLog.LogException("LookForWebPage", ex); }
+    }
+
     private void RefreshDevice()
     {
         if (_device is not { } d) return;
         var card = DeviceCard.Of(d, _blockedDevices.Find(b => b.Mac == d.Mac), _deviceSeen,
-            d.Mac.Length == 0 ? new() : _devices.Where(x => x.Mac == d.Mac && x.Ip.Length > 0).Select(x => x.Ip).ToList(), _lastConns, _deviceBusy);
+            d.Mac.Length == 0 ? new() : _devices.Where(x => x.Mac == d.Mac && x.Ip.Length > 0).Select(x => x.Ip).ToList(), _lastConns, _deviceBusy,
+            _seenDevices?.Of(d.Mac), _deviceWeb.Ip == d.Ip ? _deviceWeb.Url ?? "" : "");
         if (DevicePanel.DataContext is DeviceCard was)
         {
             // The same lists again: a button in them keeps the keyboard focus.
@@ -9387,7 +9406,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private void DeviceFact_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: DeviceFact fact }) return;
-        if (fact.Action == "Edit") { if (_device is { } d) EditDeviceNote(d); }
+        if (fact.Action == "Open") OpenLink(fact.Value);
+        else if (fact.Action == "Edit") { if (_device is { } d) EditDeviceNote(d); }
         else CopyText(fact.Value.Replace("\n", Environment.NewLine));
     }
 
@@ -9408,6 +9428,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             _deviceBusy = false;
             LoadBlockedDevices();
             RefreshDevice();
+            if (_device is { } now) LookForWebPage(now);   // allowed again, it may have one
         }
     }
 
@@ -9527,7 +9548,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private void PutDevice(NetworkScanner.Device d)
     {
         var blocked = _blockedDevices?.Find(b => b.Mac == d.Mac);
-        d = d with { Blocked = blocked != null, Name = d.Name.Length == 0 && blocked != null ? blocked.Name : d.Name,
+        d = d with { Blocked = blocked != null, New = _seenDevices?.IsNew(d.Mac, DateTime.UtcNow) == true, Name = d.Name.Length == 0 && blocked != null ? blocked.Name : d.Name,
                      Note = d.Unscanned && d.Note.Length == 0 && _firewall != null ? _firewall.GetDeviceNote(d.Mac) : d.Note };
         int i = 0;
         while (i < _devices.Count && !_devices[i].SameRow(d)) i++;
@@ -9568,6 +9589,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         if (!ScanBtn.IsEnabled) return;   // one at a time: the search box and the vendor download ask for one too
         bool scanFinished = false;   // see the callback below
+        var started = DateTime.UtcNow;
         try
         {
             ScanBtn.IsEnabled = false;
@@ -9586,11 +9608,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             // Devices arrive through BeginInvoke, so the last one can be queued just before the
             // scan returns and handled just AFTER the "Found" line below - leaving "Scanning..."
             // on screen for good (seen in 0.99.184). What lands after the end is dropped.
+            _deviceWeb = ("", "");   // an address may be somebody else's by now
             var there = new HashSet<string>(); int named = 0;
             ShowRadar(true);
             var found = await NetworkScanner.ScanAsync(d => Dispatcher.BeginInvoke(() =>
             {
                 if (scanFinished) return;
+                _seenDevices.Found(d.Mac, started);
                 PutDevice(d);
                 if (!there.Add(d.Ip)) named++;
                 ScanRadar.Add(d.Ip, d.Kind == "Gateway");
@@ -9599,7 +9623,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             }));
             scanFinished = true;
 
-            foreach (var d in found) PutDevice(d);
+            foreach (var d in found) { _seenDevices.Found(d.Mac, started); PutDevice(d); }
+            _seenDevices.ScanDone(started);
             GunWall.Controls.Table.SetPhase(DevicesList, GunWall.Controls.TablePhase.Ready);
             if (NetworkSubtitle != null)
                 NetworkSubtitle.Text = $"Found {found.Count} device(s) on your local network.";
@@ -10571,11 +10596,12 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     private string _heroSeen = "";
 
-    /// <summary>The heading decrypts itself when it is first seen and when the state changes
-    /// (0.99.278), never on a repaint. A fault is said at once.</summary>
+    /// <summary>The heading decrypts itself each time the window opens and when the state changes
+    /// (0.99.278), never on a repaint. A fault is said at once. At a start it waits for the first
+    /// snapshot: before that the window is still loading and it went unseen (0.99.281).</summary>
     private void ShowHeroTitle(string title)
     {
-        bool seen = OnScreen && PanelDashboard.Visibility == Visibility.Visible;
+        bool seen = OnScreen && _lastProcs.Count > 0 && PanelDashboard.Visibility == Visibility.Visible;
         if (title == _heroSeen || !seen && HeroTitle.Text == title) return;
         bool move = Animations && seen && _engineReady && !_serviceLost;
         GunWall.Controls.DecryptText.Play(HeroTitle, title, move);
@@ -10583,7 +10609,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         // Once more from the start when the window has been drawn: while it opens, most of it would pass unseen.
         if (move) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
         {
-            if (_heroSeen == title) GunWall.Controls.DecryptText.Play(HeroTitle, title, true);
+            if (_heroSeen != title) return;
+            GunWall.Controls.DecryptText.Play(HeroTitle, title, true);
+            Services.DiagnosticLog.Log($"Overview: the heading's animation started, {PerfMonitor.SinceStartMs():F0} ms after the process.");
         });
     }
 
@@ -11088,13 +11116,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private const string SupportKofiUrl = "https://ko-fi.com/mahabubsubhany";
     private const string SupportPaypalUrl = "https://www.paypal.com/paypalme/mason7gg";
 
-    private void SupportKofi_Click(object sender, RoutedEventArgs e) => OpenSupportLink(SupportKofiUrl);
-    private void SupportPaypal_Click(object sender, RoutedEventArgs e) => OpenSupportLink(SupportPaypalUrl);
+    private void SupportKofi_Click(object sender, RoutedEventArgs e) => OpenLink(SupportKofiUrl);
+    private void SupportPaypal_Click(object sender, RoutedEventArgs e) => OpenLink(SupportPaypalUrl);
 
-    private static void OpenSupportLink(string url)
+    private static void OpenLink(string url)
     {
         try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
-        catch (Exception ex) { Services.DiagnosticLog.LogException("OpenSupportLink", ex); }
+        catch (Exception ex) { Services.DiagnosticLog.LogException("OpenLink", ex); }
     }
 
     private void Repo_RequestNavigate(object sender, RequestNavigateEventArgs e)

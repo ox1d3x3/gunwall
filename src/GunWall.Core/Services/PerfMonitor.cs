@@ -288,6 +288,17 @@ public static class PerfMonitor
     private static DateTime? _processStart;
     private const int MaxStartupMarks = 16;
 
+    /// <summary>Milliseconds since the process started, or -1. The Process object is made once.</summary>
+    public static double SinceStartMs()
+    {
+        if (_processStart is null)
+        {
+            try { using var p = Process.GetCurrentProcess(); _processStart = p.StartTime; }
+            catch { return -1; }
+        }
+        return (DateTime.Now - _processStart.Value).TotalMilliseconds;
+    }
+
     /// <summary>
     /// Marks a startup phase, in milliseconds since the process started.
     ///
@@ -298,12 +309,8 @@ public static class PerfMonitor
     /// </summary>
     public static void MarkStartup(string phase)
     {
-        if (_processStart is null)
-        {
-            try { using var p = Process.GetCurrentProcess(); _processStart = p.StartTime; }
-            catch { return; }
-        }
-        double ms = (DateTime.Now - _processStart.Value).TotalMilliseconds;
+        double ms = SinceStartMs();
+        if (ms < 0) return;
         lock (Gate)
         {
             if (_startupLogged || Startup.Count >= MaxStartupMarks) return;

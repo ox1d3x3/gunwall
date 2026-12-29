@@ -17,9 +17,11 @@ public sealed record DeviceCard(string Title, string Sub, bool Blocked, string S
         new[] { d.Name, d.Note, d.Host, d.Vendor }.FirstOrDefault(s => s.Trim().Length > 0) is { } name ? ShownName.Safe(name) : "";
 
     /// <param name="seen">Its addresses, and why it cannot be blocked. Null while that is being read.</param>
+    /// <param name="times">When a scan found it first and last, if one did.</param>
+    /// <param name="web">Its web page, if it has one.</param>
     /// <param name="shares">IPv4 addresses the last scan found with this hardware address.</param>
     public static DeviceCard Of(NetworkScanner.Device d, BlockedDeviceRow? blocked, (List<string> Addresses, string WhyNot)? seen,
-                                List<string> shares, IEnumerable<ConnectionInfo> connections, bool busy)
+                                List<string> shares, IEnumerable<ConnectionInfo> connections, bool busy, SeenDevices.Times? times = null, string web = "")
     {
         var addresses = shares.Append(d.Ip).Concat(blocked?.Addresses ?? new()).Concat(seen?.Addresses ?? new())
             .Where(a => a.Length > 0).Distinct().OrderBy(a => a.Contains(':')).ToList();
@@ -33,10 +35,17 @@ public sealed record DeviceCard(string Title, string Sub, bool Blocked, string S
         Fact("Host", d.Host);
         Fact("System", d.Os);
         Fact("Addresses", string.Join("\n", addresses), "Copy", "Copy the addresses");
+        if (blocked == null && web.Length > 0) Fact("Web page", web, "Open", "Open its web page in your browser");
+        if (times != null)
+        {
+            string When(DateTime utc, string format) => utc.ToLocalTime().ToString(format, CultureInfo.CurrentCulture);
+            Fact("First seen", When(times.First, "d MMM yyyy"));
+            Fact("Last seen", blocked?.Here == true ? "Now" : When(times.Last, "d MMM yyyy, HH:mm"));
+        }
         if (d.Mac.Length > 0) Fact("Note", d.Note, "Edit", "Edit the note");
 
         var here = addresses.ToHashSet();
-        var talking = connections.Where(c => here.Contains(Plain(c.RemoteAddress))).GroupBy(c => (c.ProcessName, c.RemotePort))
+        var talking = connections.Where(c => c.ProcessId != Environment.ProcessId && here.Contains(Plain(c.RemoteAddress))).GroupBy(c => (c.ProcessName, c.RemotePort))
             .OrderBy(g => g.Key.ProcessName, StringComparer.OrdinalIgnoreCase).ThenBy(g => g.Key.RemotePort)
             .Select(g => new DeviceFact(string.IsNullOrEmpty(g.Key.ProcessName) ? "(unknown)" : ShownName.Safe(g.Key.ProcessName), ":" + g.Key.RemotePort)).ToList();
         if (talking.Count == 0) talking.Add(new("Nothing right now.", ""));

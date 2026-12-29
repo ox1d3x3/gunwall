@@ -15,6 +15,20 @@ All notable changes to GunWall are recorded here. Format follows
 
 ---
 
+## [0.99.281] — 2026-12-29
+
+### Added
+- Network scan: a device that no earlier scan has found is marked *New* for a day.
+- Device details: when the device was first and last seen. The list is kept on this PC and is not part of a
+  profile, a backup or a Diagnostics export.
+- Device details: **Open** for the web page of a router, printer or NAS, when the device has one.
+
+### Changed
+- Overview: the heading's animation plays each time the window is opened, also from the tray and after
+  minimising. At a start it waits until the page has its data.
+
+---
+
 ## [0.99.280] — 2026-12-29
 
 ### Fixed
