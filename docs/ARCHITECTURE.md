@@ -108,13 +108,14 @@ Two projects in `GunWall.sln`:
 | `src/GunWall.Core` | The engine library: `Services/` and `Models/`. No WPF, no WinForms; the release checks enforce it. |
 | `src/GunWall` | The window: XAML, controls, themes, tray, dialogs. References GunWall.Core. Builds `GunWall.exe`. |
 
-Paths below are relative to the project that holds them: the first four rows and
+Paths below are relative to the project that holds them: the first five rows and
 the icon cache (`Services/IconService.cs`) are in `src/GunWall`; the rest are in
 `src/GunWall.Core`.
 
 | Path | Responsibility |
 |------|----------------|
-| `App.xaml(.cs)` | Entry point, theme dictionaries, global exception traps and fault classification. |
+| `Program.cs` | Entry point (0.99.277). Runs the service, the emergency commands and the elevated helpers before the application object and its theme exist, then opens the window. |
+| `App.xaml(.cs)` | The commands without a window (`RunWithoutWindow`), window start-up, theme dictionaries, global exception traps and fault classification. |
 | `MainWindow.xaml(.cs)` | The shell: navigation rail, all panels, sampling loop, hand-drawn charts, dialogs. |
 | `Themes/` | Dark and light palettes and all control styles (no third-party theme library). |
 | `Models/` | Data types: connections, apps, rules, access policies, notifications, the system-rule catalog. |

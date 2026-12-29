@@ -35,8 +35,8 @@ public partial class App : Application
     /// Ends a headless run (--service, --unblock, --purge-sublayer) with its exit
     /// code, at once.
     ///
-    /// Not Shutdown(): App.xaml's StartupUri still builds MainWindow after
-    /// OnStartup returns - in session 0, as SYSTEM, for the service. And NOT
+    /// Not a plain return: Program.Main opens the window next - in session 0, as
+    /// SYSTEM, for the service. And NOT
     /// "StartupUri = null" either: WPF's setter throws ArgumentNullException, which
     /// is exactly what 0.99.199 and 0.99.200 shipped - the service crashed before
     /// its first log line (Event 1026, reported 2026-10-10), and --unblock crashed
@@ -294,15 +294,16 @@ public partial class App : Application
         catch (Exception ex) { DiagnosticLog.LogException("RegisterUiMoments", ex); }
     }
 
-    protected override void OnStartup(StartupEventArgs e)
+    /// <summary>Everything GunWall.exe does without a window. Ends the process when the command
+    /// line asks for one of these; returns when GunWall is to open its window. Called before the
+    /// application object and the theme exist (0.99.277).</summary>
+    internal static void RunWithoutWindow(string[] args)
     {
-        base.OnStartup(e);
-
         // ------------------------------------------------ background service
         // GunWall.exe --service is started by Windows, never by hand (0.99.199).
         // Checked before anything else: no window, no theme, no UI timing, and
         // its own log (service.log) so it never appends to the window's.
-        foreach (string arg in e.Args)
+        foreach (string arg in args)
         {
             if (arg.Trim().TrimStart('-', '/').Equals("service", StringComparison.OrdinalIgnoreCase))
             {
@@ -315,22 +316,14 @@ public partial class App : Application
         // GunWall.exe started again as administrator by a window that runs as the
         // signed-in user, for one task: --authorize <nonce> (Protect settings) or
         // --elevated <task> (start the service, switch it). Headless, like --service.
-        for (int i = 0; i < e.Args.Length; i++)
+        for (int i = 0; i < args.Length; i++)
         {
-            string a = e.Args[i].Trim().TrimStart('-', '/').ToLowerInvariant();
+            string a = args[i].Trim().TrimStart('-', '/').ToLowerInvariant();
             if (a is not ("authorize" or "elevated")) continue;
-            string arg = i + 1 < e.Args.Length ? e.Args[i + 1].Trim() : "";
+            string arg = i + 1 < args.Length ? args[i + 1].Trim() : "";
             ExitHeadless(a == "authorize" ? RunAuthorize(arg) : RunElevatedTask(arg));
             return;
         }
-
-        Services.PerfMonitor.MarkStartup("app");
-        Services.PerfMonitor.RegisterUiThread();   // before anything is timed
-        WindowTheme.Register();   // every standard title bar in the app's theme (0.99.182)
-        UiZoom.RegisterPopups();  // right-click menus and hover tips follow the UI size (0.99.229)
-        RegisterUiMoments();      // names what an unattributed freeze happened around (0.99.241)
-
-        DiagnosticLog.Log("App starting (OnStartup).");
 
         // Before a lock, a marker or the profile in the data folder is believed (0.99.276).
         // Reading the profile does it again, and stops there if it fails.
@@ -359,7 +352,7 @@ public partial class App : Application
         // adapter DNS, prints what it did, and exits without showing a window. It
         // runs before any UI is constructed so a UI fault cannot prevent recovery,
         // which is the whole point of it.
-        foreach (string arg in e.Args)
+        foreach (string arg in args)
         {
             string a = arg.Trim().TrimStart('-', '/').ToLowerInvariant();
             if (a is "purge-sublayer" or "purgesublayer" or "unblock" or "panic" or "reset" && !Elevation.IsElevated)
@@ -367,7 +360,7 @@ public partial class App : Application
                 // GunWall.exe no longer starts as administrator by itself (0.99.229):
                 // the recovery commands ask Windows, run elevated, and pass the
                 // result on - the uninstaller already runs them elevated.
-                ExitHeadless(RelaunchElevatedAndWait(e.Args));
+                ExitHeadless(RelaunchElevatedAndWait(args));
                 return;
             }
             if (a is "purge-sublayer" or "purgesublayer")
@@ -383,6 +376,19 @@ public partial class App : Application
             ExitHeadless(code);
             return;
         }
+    }
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        Services.PerfMonitor.MarkStartup("app");
+        Services.PerfMonitor.RegisterUiThread();   // before anything is timed
+        WindowTheme.Register();   // every standard title bar in the app's theme (0.99.182)
+        UiZoom.RegisterPopups();  // right-click menus and hover tips follow the UI size (0.99.229)
+        RegisterUiMoments();      // names what an unattributed freeze happened around (0.99.241)
+
+        DiagnosticLog.Log("App starting (OnStartup).");
 
         // ------------------------------------------------ administrator, or not (stage 4c)
         // The installed window uses the background service and runs as the

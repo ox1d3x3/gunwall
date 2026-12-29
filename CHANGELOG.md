@@ -15,6 +15,15 @@ All notable changes to GunWall are recorded here. Format follows
 
 ---
 
+## [0.99.277] — 2026-12-29
+
+### Fixed
+- The background service, `--unblock` and `--purge-sublayer` no longer load the window's theme first.
+  The service starts sooner, so filtering is back earlier after Windows starts, and a fault in the
+  theme can no longer stop the service or the emergency commands.
+
+---
+
 ## [0.99.276] — 2026-12-28
 
 ### Security
