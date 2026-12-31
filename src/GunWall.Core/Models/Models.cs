@@ -564,5 +564,10 @@ public sealed class AppNotification
     public string Network { get; init; } = "";
     /// <summary>A site a list blocks, which can still be allowed (0.99.267), or null.</summary>
     public Services.SiteBlock? Site { get; init; }
+    /// <summary>A program that closed before its popup was answered (0.99.283) and can still
+    /// be allowed: its path, or "".</summary>
+    public string Program { get; init; } = "";
+    /// <summary>The program such a line is about, whether or not it can still be allowed: one line each.</summary>
+    public string About { get; init; } = "";
 }
 

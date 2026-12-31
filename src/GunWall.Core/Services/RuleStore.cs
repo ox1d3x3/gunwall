@@ -36,6 +36,11 @@ public sealed class RuleStore
     public string FilePath => _file;
     private readonly object _gate = new();
 
+    /// <summary>What a newer version saved and this one does not know (0.99.282). Running an older
+    /// version in between switched those settings off. Held here and not in the profile: written
+    /// back by <see cref="Save"/> only, so never part of an export, a backup or the diagnostics.</summary>
+    private Dictionary<string, JsonElement> _newer = new();
+
     public RuleStore()
     {
         // WHERE THE PROFILE LIVES, and why it moved in 0.99.104.
@@ -101,6 +106,7 @@ public sealed class RuleStore
     {
         lock (_gate)
         {
+            _newer = new();
             // Whatever stops this must not look like a damaged profile: that starts without rules.
             try { if (_dir == ProfilePaths.DataFolder) DataFolderAccess.ClaimDataFolder(DiagnosticLog.Log); }
             catch (Exception ex) { throw new ProfileInUseException(_file, ex); }
@@ -109,7 +115,9 @@ public sealed class RuleStore
                 MigrateFromLegacyLocation();
                 if (!File.Exists(_file)) return new StoreData();
                 string json = ReadProfileText();
-                return JsonSerializer.Deserialize<StoreData>(json, ReadOpts) ?? new StoreData();
+                var data = JsonSerializer.Deserialize<StoreData>(json, ReadOpts) ?? new StoreData();
+                _newer = NotKnown(json);
+                return data;
             }
             // Not without rules (0.99.273): that turned protection off, and the next save
             // replaced the real profile with an empty one.
@@ -148,6 +156,21 @@ public sealed class RuleStore
             }
         }
     }
+
+    private static Dictionary<string, JsonElement> NotKnown(string json)
+    {
+        var known = ReadOpts.GetTypeInfo(typeof(StoreData)).Properties.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        using var doc = JsonDocument.Parse(json);
+        var rest = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        if (doc.RootElement.ValueKind == JsonValueKind.Object)
+            foreach (var p in doc.RootElement.EnumerateObject())
+                if (!known.Contains(p.Name)) rest[p.Name] = p.Value.Clone();
+        if (rest.Count > 0) DiagnosticLog.Log($"Profile: {rest.Count} setting(s) of a newer version are kept: {string.Join(", ", rest.Keys)}.");
+        return rest;
+    }
+
+    /// <summary>For Remove all: what a newer version blocked must not come back with it.</summary>
+    public void ForgetNewer() { lock (_gate) _newer = new(); }
 
     /// <summary>Reads the profile. Denied access is a permissions fault, not a
     /// damaged file: the folder's permissions are repaired once and the read
@@ -247,7 +270,14 @@ public sealed class RuleStore
         lock (_gate)
         {
             Directory.CreateDirectory(_dir);
-            string json = JsonSerializer.Serialize(data, JsonOpts);
+            string json;
+            if (_newer.Count == 0) json = JsonSerializer.Serialize(data, JsonOpts);
+            else
+            {
+                var all = JsonSerializer.SerializeToNode(data, JsonOpts)!.AsObject();
+                foreach (var (name, value) in _newer) all[name] = JsonSerializer.SerializeToNode(value);
+                json = all.ToJsonString(JsonOpts);
+            }
             // Write to a temp file then move, so a crash mid-write can't corrupt state. On
             // the disk before the rename (0.99.272): Windows may write the new name first,
             // and a power cut in between left a file of zeros.

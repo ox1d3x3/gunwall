@@ -29,6 +29,14 @@ internal static class CornerCard
 
     public static (int X, int Y) Pointer() => GetCursorPos(out var p) ? (p.X, p.Y) : default;
 
+    /// <summary>The pointer has come to the card, and does not just rest where it opened.</summary>
+    public static bool PointerMoved((int X, int Y) from)
+    {
+        var (x, y) = Pointer();
+        return Math.Abs(x - from.X) > SystemParameters.MinimumHorizontalDragDistance
+            || Math.Abs(y - from.Y) > SystemParameters.MinimumVerticalDragDistance;
+    }
+
     /// <summary>The bottom right corner of <paramref name="monitor"/>, above the taskbar -
     /// and above <paramref name="below"/> when that card is in the way.</summary>
     public static void Place(Window w, IntPtr monitor, Window? below = null)

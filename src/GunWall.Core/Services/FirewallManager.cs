@@ -1987,6 +1987,7 @@ public sealed class FirewallManager : IDisposable, IDetectionPolicy, IUpkeepPoli
         keep.ReviewWindowPending = true;
         ForgetSnooze();   // the pause's timer must not turn protection on over an empty profile
         _data = keep;
+        _store.ForgetNewer();
         SaveStore();
         DiagnosticLog.Log($"Store cleared: rules and decisions removed; {kept} setting(s) kept, "
                         + "including " + string.Join(", ", UserOwnedSettings) + ".");

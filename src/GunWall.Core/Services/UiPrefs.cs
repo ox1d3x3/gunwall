@@ -38,6 +38,10 @@ public sealed class UiPrefsData
     public List<string> MutedAlertCategories { get; set; } = new();
     public Dictionary<string, string> CategoryColors { get; set; } = new();
 
+    /// <summary>What a newer version saved, written back as it is (0.99.282).</summary>
+    [System.Text.Json.Serialization.JsonInclude, System.Text.Json.Serialization.JsonExtensionData]
+    internal Dictionary<string, JsonElement>? Newer { get; set; }
+
     /// <summary>Converts a size saved before 0.99.219 to the new scale, keeping how
     /// it looks: the old default (90%) becomes the new default (100%); any other
     /// size the one that draws the same, to the nearest 10.</summary>

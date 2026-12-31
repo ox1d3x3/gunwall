@@ -2252,7 +2252,7 @@
                 <StackPanel Grid.Row="0" Margin="0,0,0,12">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="Alerts" Style="{StaticResource H1}" VerticalAlignment="Center" />
-                        <gw:InfoTip Text="Notable events in one place: protection turned on or off, lockdown engaged or lifted, VirusTotal detections, large uploads and new networks. Opening this page marks everything as read. Kept for this session (up to 200 entries)." Width="16" Height="16" />
+                        <gw:InfoTip Text="Notable events in one place: protection turned on or off, lockdown engaged or lifted, VirusTotal detections, large uploads, new networks and programs that closed before you answered their popup. Opening this page marks everything as read. Kept for this session (up to 200 entries)." Width="16" Height="16" />
                     </StackPanel>
                 </StackPanel>
                 <Border Grid.Row="1" Padding="0">
@@ -2330,6 +2330,19 @@
                                                             <Style TargetType="Button" BasedOn="{StaticResource ActionButton}">
                                                                 <Style.Triggers>
                                                                     <DataTrigger Binding="{Binding Site}" Value="{x:Null}">
+                                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
+                                                    </Button>
+                                                    <Button DockPanel.Dock="Right" Content="Allow" Tag="{Binding}" Click="AlertAllowProgram_Click"
+                                                            AutomationProperties.Name="Allow this program"
+                                                            MinHeight="0" Padding="8,2" FontSize="12" Margin="8,0,0,0">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button" BasedOn="{StaticResource ActionButton}">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Program}" Value="">
                                                                         <Setter Property="Visibility" Value="Collapsed" />
                                                                     </DataTrigger>
                                                                 </Style.Triggers>

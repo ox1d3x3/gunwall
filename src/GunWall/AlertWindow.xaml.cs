@@ -120,6 +120,8 @@ public partial class AlertWindow : Window
         // rather than walk down past the bottom of the screen.
         ContentRendered += (_, _) => { PositionBottomRight(); _shownAt = Environment.TickCount64; };
         SizeChanged += (_, _) => PositionBottomRight();
+        MouseMove += (_, _) => _pointerOn |= CornerCard.PointerMoved(_restingAt);
+        MouseLeave += (_, _) => _pointerOn = false;
     }
 
     /// <summary>Country flag beside the destination, and its country and network in the
@@ -454,6 +456,7 @@ public partial class AlertWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         StopCountdown();
+        _leaving?.Stop();
         if (!_decided)
         {
             // Closed without an answer - Alt+F4, or GunWall exiting with the popup open:
@@ -553,6 +556,79 @@ public partial class AlertWindow : Window
     }
 
     private void StopCountdown() => _countdown?.Stop();
+
+    // ------------------------------------------------ the program closes (0.99.283)
+    /// <summary>How long the popup stays after its program closed: the grace of "Allow until it
+    /// closes", long enough for an updater or a launcher that restarts itself.</summary>
+    private static readonly int LeaveSeconds = (int)TemporaryAllowClock.ExitGrace.TotalSeconds;
+    private readonly (int X, int Y) _restingAt = CornerCard.Pointer();
+    private System.Windows.Threading.DispatcherTimer? _leaving;   // runs while the program is closed
+    private int _leaveIn, _notSeen;
+    private bool _fileGone, _pointerOn, _limitStopped;
+    private string _headerBefore = "";
+
+    /// <summary>The popup closed because its program had: no rule, nothing answered.</summary>
+    public bool LeftByItself { get; private set; }
+
+    /// <summary>Told which programs run, with every snapshot.</summary>
+    public void Follow(IReadOnlyDictionary<int, (string Name, string Path)> procs)
+    {
+        bool running = ProcessService.MayBeRunning(procs, _info.ExePath);
+        Follow(running, !running && ProcessService.FileGone(_info.ExePath));
+    }
+
+    /// <summary>Closed only when two snapshots in a row say so: the first can be older than the popup.</summary>
+    public void Follow(bool running, bool fileGone)
+    {
+        if (_decided) return;
+        if (running) { _notSeen = 0; ProgramIsBack(); return; }
+        if (++_notSeen < 2) return;
+        _fileGone = fileGone;
+        if (_leaving == null)
+        {
+            // The time limit would make a lasting rule for a program that is not there.
+            _limitStopped = _countdown is { IsEnabled: true };
+            StopCountdown();
+            _headerBefore = HeaderText.Text;
+            _leaveIn = LeaveSeconds;
+            _leaving = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _leaving.Tick += (_, _) => { if (!_decided) { _leaveIn--; LeaveOrWait(); } };
+            _leaving.Start();
+            LeaveOrWait();
+        }
+        HeaderText.Text = fileGone ? "Closed, and its file is gone" : "This program has closed";
+    }
+
+    /// <summary>Someone reading it, or choosing, is not ignoring it: the full time starts when they leave.</summary>
+    private void LeaveOrWait()
+    {
+        bool read = _pointerOn || DetailsPanel.Visibility == Visibility.Visible || AllowForButton.ContextMenu is { IsOpen: true };
+        if (read) _leaveIn = LeaveSeconds;
+        else if (_fileGone || _leaveIn <= 0) { Leave(); return; }
+        SetHint(read ? FailClosedHint : LeavingText());
+    }
+
+    private void Leave()
+    {
+        _decided = LeftByItself = true;
+        GunWall.Services.DiagnosticLog.Log($"Prompt closed by itself: {_info.ProcessName} is no longer running{(_fileGone ? " and its file is gone" : "")}. No rule; it is asked again when it next connects.");
+        Close();
+    }
+
+    private void ProgramIsBack()
+    {
+        if (_leaving == null) return;
+        _leaving.Stop();
+        _leaving = null;
+        HeaderText.Text = _headerBefore;
+        SetHint(FailClosedHint);
+        if (!_limitStopped || DetailsPanel.Visibility == Visibility.Visible) return;
+        _secondsLeft = _timeoutSeconds;
+        SetHint(CountdownText());
+        _countdown?.Start();
+    }
+
+    private string LeavingText() => $"Closes in {_leaveIn}s";
 
     /// <summary>Tints the subject tile by role, so a blocked-app prompt arrives
     /// visibly different from a first-connection one before a word is read.</summary>

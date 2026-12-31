@@ -551,7 +551,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             StartUpdateCheckLoop();
             _ = OfferFirstRunDownloadsAsync();
 
-            AboutText.Text = $"GunWall v0.99.281 - free, open-source, no telemetry. " +
+            AboutText.Text = $"GunWall v0.99.283 - free, open-source, no telemetry. " +
                              $"Your profile is saved at: {_firewall.ProfileFolder}";
 
             // Try event-driven detection (kernel net events). If it starts, it
@@ -1294,6 +1294,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             else ExpireReviewWindow();
         }
         catch (Exception ex) { SampleStepError("EngineUpkeep", ex); }
+        try { foreach (var popup in Application.Current.Windows.OfType<AlertWindow>()) popup.Follow(snap.Procs); }
+        catch (Exception ex) { SampleStepError("FollowPopup", ex); }
         try { ShowNetworkLine(); } catch (Exception ex) { SampleStepError("ShowNetworkLine", ex); }
         try { ShowDevices(); } catch (Exception ex) { SampleStepError("ShowDevices", ex); }
         try { FollowRuleHours(); } catch (Exception ex) { SampleStepError("FollowRuleHours", ex); }
@@ -2157,7 +2159,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     // ===================================================== notification center (§13)
     /// <summary>Record a notable event in the Alerts page and bump the sidebar
     /// badge when the page isn't open. Safe to call from any UI-thread path.</summary>
-    private void Notify(string kind, string title, string detail, string cat = "general", DateTime? utc = null, string network = "", SiteBlock? site = null)
+    private void Notify(string kind, string title, string detail, string cat = "general", DateTime? utc = null, string network = "", SiteBlock? site = null, string program = "", string about = "")
     {
         // Categories the user silenced in Settings never reach the Alerts page.
         // The list comes from the service in service mode: with the service gone
@@ -2169,7 +2171,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         try
         {
             if (AlertsList == null) return;
-            _notifications.Insert(0, new AppNotification { Kind = kind, Title = title, Detail = detail, Time = utc?.ToLocalTime() ?? DateTime.Now, Network = network, Site = site });
+            _notifications.Insert(0, new AppNotification { Kind = kind, Title = title, Detail = detail, Time = utc?.ToLocalTime() ?? DateTime.Now, Network = network, Site = site, Program = program, About = about });
             while (_notifications.Count > MaxNotifications)
                 _notifications.RemoveAt(_notifications.Count - 1);
             if (!_alertsVisible) _unreadNotifications++;
@@ -3670,20 +3672,74 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         string.Equals(_openAlertPath, exePath, StringComparison.OrdinalIgnoreCase)
         || _alertQueue.Any(a => string.Equals(a.ExePath, exePath, StringComparison.OrdinalIgnoreCase));
 
-    private void ShowNextAlert()
+    /// <summary>Takes out the waiting popups nobody needs to answer: decided meanwhile - in the
+    /// Applications list, by a popup for the same program, or by the background service
+    /// (0.99.240) - or of a program that has closed and whose file is gone (0.99.283).</summary>
+    private void DropAnswered()
     {
-        // Drop any that were answered meanwhile - in the Applications list, by a
-        // popup for the same program, or by the background service (0.99.240).
-        while (!_alertOpen && _alertQueue.Count > 0)
+        for (int n = _alertQueue.Count; n > 0; n--)
         {
-            var next = _alertQueue.Peek();
+            var next = _alertQueue.Dequeue();
             bool decided;
             try { decided = _firewall.IsAllowed(next.ExePath) || _firewall.IsBlocked(next.ExePath) || _firewall.IsSilent(next.ExePath); }
             catch { decided = false; }
-            if (!decided) break;
-            _alertQueue.Dequeue();
-            Services.DiagnosticLog.Log($"Prompt dropped: {next.ProcessName} was decided while it waited.");
+            if (decided)
+                Services.DiagnosticLog.Log($"Prompt dropped: {next.ProcessName} was decided while it waited.");
+            else if (ProcessService.FileGone(next.ExePath) && !ProcessService.MayBeRunning(_lastProcs, next.ExePath))
+            {
+                Services.DiagnosticLog.Log($"Prompt dropped: {next.ProcessName} closed while it waited, and its file is gone.");
+                ProgramClosed(next);
+            }
+            else _alertQueue.Enqueue(next);
         }
+    }
+
+    /// <summary>A popup that went because its program had closed (0.99.283): asked again when it
+    /// next connects, and one line in Alerts, so that a program which connects and quits does not
+    /// go unseen. It can be allowed there while its file exists.</summary>
+    private void ProgramClosed(AlertWindow.AlertInfo info)
+    {
+        for (int i = _notifications.Count - 1; i >= 0; i--)
+            if (_notifications[i].About.Equals(info.ExePath, StringComparison.OrdinalIgnoreCase)) _notifications.RemoveAt(i);
+        bool gone = ProcessService.FileGone(info.ExePath);
+        string where = info.RemoteAddress.Length == 0 ? "" : $"To {info.RemoteAddress}{(info.RemotePort > 0 ? ":" + info.RemotePort : "")}. ";
+        Notify("info", $"{ShownName.Safe(info.ProcessName)} tried to connect and closed",
+               where + (gone ? "Nothing was decided, and its file is gone: there is nothing left to allow."
+                             : "Nothing was decided: it stays blocked, and is asked about again when it next connects."),
+               "rules", program: gone ? "" : info.ExePath, about: info.ExePath);
+        _ = AskAgainLater(info.ExePath);
+    }
+
+    private async Task AskAgainLater(string exePath)
+    {
+        try { await OffWindow(() => _firewall.AskAgain(exePath)); }
+        catch (Exception ex) { Services.DiagnosticLog.LogException("AskAgain", ex); }
+    }
+
+    /// <summary>The program was answered: its line in Alerts keeps the answer, not the button.</summary>
+    private void SettleAlerts(string exePath, string what)
+    {
+        for (int i = 0; i < _notifications.Count; i++)
+            if (_notifications[i] is { Program.Length: > 0 } n && n.Program.Equals(exePath, StringComparison.OrdinalIgnoreCase))
+                _notifications[i] = new AppNotification { Kind = n.Kind, Title = n.Title, Detail = $"Answered: {what}.", Time = n.Time, About = n.About };
+    }
+
+    private async void AlertAllowProgram_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: AppNotification n }) return;
+        if (ProcessService.FileGone(n.Program)) { SettleAlerts(n.Program, "its file is gone, so there is nothing left to allow"); return; }
+        try
+        {
+            // The line can be hours old: a decision made since on the Applications page stands.
+            if (_firewall.IsAllowed(n.Program) || _firewall.IsBlocked(n.Program)) { SettleAlerts(n.Program, "on the Applications page"); return; }
+            await PromptAllow(n.Program, System.IO.Path.GetFileNameWithoutExtension(n.Program), null);
+        }
+        catch (Exception ex) { ShowError(ex); }
+    }
+
+    private void ShowNextAlert()
+    {
+        if (!_alertOpen) DropAnswered();
         if (_alertOpen || _alertQueue.Count == 0) return;
         // Fullscreen-silent: hold approval popups while a game/fullscreen app is
         // foreground. The alert stays queued and appears once fullscreen ends.
@@ -3744,7 +3800,12 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         // the window was restored (reported 2026-10-10). Unowned, it is still
         // topmost in the corner like every prompt.
         if (IsVisible && WindowState != WindowState.Minimized) win.Owner = this;
-        win.Closed += (_, _) => { _alertOpen = false; _openAlertPath = null; ShowNextAlert(); };
+        win.Closed += (_, _) =>
+        {
+            _alertOpen = false; _openAlertPath = null;
+            if (win.LeftByItself) ProgramClosed(info);
+            ShowNextAlert();
+        };
         // The Undo notice for the last answer moves above this popup, not under it (0.99.241).
         win.ContentRendered += (_, _) => ToastWindow.Reposition();
         win.Show();
@@ -3852,6 +3913,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         var d = new RecentDecision(DateTime.Now, name, exePath, what, false, before);
         _recent.Add(d);
+        SettleAlerts(exePath, what);
         if (!undoToast || before is not { Count: > 0 }) return;
         ToastWindow.Show($"{name} {what}", what == "blocked" && !_firewall.StrictMode ? "Takes effect when protection is on." : "",
                          actionText: "Undo", onAction: () => UndoDecision(d));

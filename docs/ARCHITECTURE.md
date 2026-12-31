@@ -79,7 +79,10 @@ Windows if the owner dies. The window claims it at startup by asking the service
 over a named pipe (`GunWall.Handover.v1`, SYSTEM and Administrators only) and
 holds it until it exits; the service takes it back then. Programs needing a
 decision while the window is closed are queued in `pending-prompts.json` and
-asked about when it opens. The rest of the enforcement on live connections -
+asked about when it opens. An open popup follows its program with every snapshot
+(0.99.283): two in a row without it, compared by path or, where Windows hides the
+path, by name, and the popup closes after a grace, saves no rule and has the engine
+ask again. The rest of the enforcement on live connections -
 direct-connection blocks, blocked domains, per-app access rules and the tamper
 watch - is `EngineUpkeep`, which the window runs on every snapshot and the service
 on its poll (0.99.203). A pause of protection is saved and finished by whichever
@@ -263,6 +266,12 @@ JSON that can be read, backed up, or deleted by hand; the VirusTotal API key is
 the one encrypted value (DPAPI, machine scope, `SecretProtector`). Backups are
 taken on demand or on each launch, and the profile is copied to
 `rules.pre-<version>.json` before a new version first writes to it.
+
+Settings in `rules.json` that this version does not know come from a newer one. `RuleStore` holds them
+beside the profile and writes them back with every save (0.99.282), so a version that runs in between does
+not switch them off. They are in no export, backup or diagnostics file; an import neither brings nor
+removes them, and *Remove all GunWall filtering* discards them. Fields inside a rule are not kept. `ui.json`
+works the same way.
 
 Any program may create folders and files under `%ProgramData%`, so the data folder is
 claimed before anything in it is read (`DataFolderAccess.Claim`): while users other than

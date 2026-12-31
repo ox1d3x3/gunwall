@@ -199,7 +199,7 @@ public sealed class ToastWindow : Window
         _life.Tick += (_, _) => Dismiss();
         // Reading it is not ignoring it: the clock stops while the pointer is on it. A pointer
         // still resting where the popup's button was has not come to read; that notice never left.
-        MouseMove += (_, _) => { if (PointerMoved()) Hold(); };
+        MouseMove += (_, _) => { if (CornerCard.PointerMoved(_restingAt)) Hold(); };
         MouseLeave += (_, _) => { if (!_closing) Run(); };
 
         SourceInitialized += (_, _) => { MakeNonActivating(); Place(); };
@@ -245,13 +245,6 @@ public sealed class ToastWindow : Window
         if (!_life.IsEnabled) return;
         _life.Stop();
         _left.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(Animate ? 120 : 0)));
-    }
-
-    private bool PointerMoved()
-    {
-        var (x, y) = CornerCard.Pointer();
-        return Math.Abs(x - _restingAt.X) > SystemParameters.MinimumHorizontalDragDistance
-            || Math.Abs(y - _restingAt.Y) > SystemParameters.MinimumVerticalDragDistance;
     }
 
     private static bool Animate => SystemParameters.ClientAreaAnimation;

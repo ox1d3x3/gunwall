@@ -183,6 +183,46 @@ public sealed class ProcessService
             .ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+    /// <summary>Whether the program at this path runs, as far as <paramref name="procs"/> can say
+    /// (0.99.283). What cannot be told counts as running: Windows hides the path of a protected
+    /// program, and one on a network drive can show another path than its connection did. Those
+    /// are compared by name.</summary>
+    public static bool MayBeRunning(IReadOnlyDictionary<int, (string Name, string Path)> procs, string exePath)
+    {
+        if (!exePath.Contains('\\')) return true;   // Windows itself, not a file
+        string file = System.IO.Path.GetFileName(exePath);
+        string name = ShownName.Safe(file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? file[..^4] : file);
+        foreach (var (pid, p) in procs)
+        {
+            bool same = p.Path.Length == 0
+                ? p.Name.Equals(name, StringComparison.OrdinalIgnoreCase) || p.Name == $"PID {pid}"
+                : p.Path.Equals(exePath, StringComparison.OrdinalIgnoreCase)
+                  || (!OnDrive(p.Path) || !OnDrive(exePath)) && System.IO.Path.GetFileName(p.Path).Equals(file, StringComparison.OrdinalIgnoreCase);
+            if (same && StillRuns(pid)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>False for a program that has ended while another still holds it open:
+    /// Windows goes on listing it.</summary>
+    private static bool StillRuns(int pid)
+    {
+        try { using var p = Process.GetProcessById(pid); return true; }
+        catch (ArgumentException) { return false; }
+        catch { return true; }
+    }
+
+    private static bool OnDrive(string path) => path.Length > 2 && path[1] == ':';
+
+    /// <summary>The file is not there any more (0.99.283). False when that cannot be told: a
+    /// network path, or a folder this account may not look into - File.Exists says no to both.</summary>
+    public static bool FileGone(string exePath)
+    {
+        if (!OnDrive(exePath)) return false;
+        try { System.IO.File.GetAttributes(exePath); return false; }
+        catch (Exception ex) { return ex is System.IO.FileNotFoundException or System.IO.DirectoryNotFoundException; }
+    }
+
     private static Dictionary<int, string> AllNames()
     {
         var names = new Dictionary<int, string>();

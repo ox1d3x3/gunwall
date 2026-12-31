@@ -15,6 +15,32 @@ All notable changes to GunWall are recorded here. Format follows
 
 ---
 
+## [0.99.283] — 2026-12-31
+
+### Added
+- The connection popup closes by itself when its program has closed: at once when the program's file is gone
+  as well, otherwise after 10 seconds. It stays while the pointer is on it, while its details or its
+  **Allow for** menu are open, and when the program starts again.
+- Alerts: a line for each program that closed before its popup was answered, with **Allow** while its file
+  still exists.
+
+### Fixed
+- With a time limit set for popups, a program that had already closed was given a permanent rule when the time
+  ran out. The time limit now stops when the program closes.
+- A popup waiting in the queue is no longer shown when its program has closed and its file is gone.
+
+---
+
+## [0.99.282] — 2026-12-31
+
+### Fixed
+- Running an older version for a while switched off every setting that version did not have, such as
+  **Home and public networks** and the upload alerts. GunWall now keeps settings it does not know, and a
+  newer version finds them as they were. This holds when going back to 0.99.282 or later; earlier
+  versions still drop them.
+
+---
+
 ## [0.99.281] — 2026-12-29
 
 ### Added

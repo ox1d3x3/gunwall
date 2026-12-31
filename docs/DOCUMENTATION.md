@@ -272,6 +272,15 @@ a new place still asks.
 *Settings → Popup stays open for* — but be careful: with a timeout set, anything
 you do not answer in time gets a **permanent** rule.
 
+**If the program closes first,** the prompt says *This program has closed* and goes
+after 10 seconds, or at once when the program's file is gone too. It stays while the
+pointer is on it, while its details or the **Allow for** menu are open, and when the
+program starts again. A time limit stops as soon as the program has closed. No rule is
+saved: the program stays blocked and is asked about again the next time it connects.
+The **Alerts** page keeps a line for it, with **Allow** while its file still exists. A
+program whose location Windows hides, as with some security software, is followed by
+name; when GunWall cannot tell whether it closed, the prompt stays.
+
 **Closing the prompt without answering** (Alt+F4, or exiting GunWall while it is
 open) leaves the program blocked. No rule is saved, so it is asked again the next
 time it connects - or, if you exited, when GunWall's window opens again.
@@ -864,7 +873,7 @@ Also in **Preferences**:
   protection changes, network, and rules/profiles
 - **Popup stays open for** — *Never* by default, so a prompt waits for you.
   **With a timeout set, anything unanswered gets a permanent rule.** **then** sets
-  what happens on timeout: Block or Allow
+  what happens on timeout: Block or Allow. The timeout stops when the program closes
 - **Silence popups while a fullscreen app or game is running** — held back and
   shown afterwards
 - **After a fresh install or reset, show waiting apps in one window** — on by
@@ -1207,6 +1216,10 @@ Only one copy runs. Starting it again brings the running window forward.
 Yes. Before a new version first writes to your profile, it saves a copy as
 `rules.pre-<old version>.json` in the data folder. To go back, close GunWall from the
 tray, copy that file over `rules.json`, and start GunWall again.
+
+**Does an older version keep my settings?**
+From 0.99.282 on, yes: settings an older version does not have are kept for when you update again. A version
+before 0.99.282 switches them off, so check **Home and public networks** and the notices in Settings afterwards.
 
 **Why does my network drive stop when GunWall is on?**
 Most often because **Home and public networks** is on and your network is still public. Open **Security** →

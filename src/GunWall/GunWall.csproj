@@ -15,7 +15,7 @@
     <AssemblyName>GunWall</AssemblyName>
     <RootNamespace>GunWall</RootNamespace>
     <StartupObject>GunWall.Program</StartupObject>
-    <Version>0.99.281</Version>
+    <Version>0.99.283</Version>
     <Company>Ox1d3x3</Company>
     <Authors>Ox1d3x3</Authors>
     <Product>GunWall Firewall</Product>
